@@ -13,3 +13,6 @@ cmake-build-*/
 .idea/
 .vscode/
 *.user
+
+# stray screenshots
+img.png

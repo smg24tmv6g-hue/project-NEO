@@ -31,6 +31,7 @@
 #include "bsp_can.h"
 #include "pid.h"
 #include "gm6020.h"
+#include "attitude.h"
 #include "FreeRTOS.h"
 /* USER CODE END Includes */
 
@@ -109,6 +110,13 @@ const osThreadAttr_t CANRxTask_attributes = {
   .stack_size = 256 * 4,
   .priority = (osPriority_t) osPriorityHigh,
 };
+/* Definitions for ATTITUDETask */
+osThreadId_t ATTITUDETaskHandle;
+const osThreadAttr_t ATTITUDETask_attributes = {
+  .name = "ATTITUDETask",
+  .stack_size = 512 * 4,
+  .priority = (osPriority_t) osPriorityAboveNormal,
+};
 /* Definitions for can_rxQueue */
 osMessageQueueId_t can_rxQueueHandle;
 const osMessageQueueAttr_t can_rxQueue_attributes = {
@@ -134,6 +142,7 @@ void StartIMUTask(void *argument);
 void StartPIDTask(void *argument);
 void CANTxStartTask(void *argument);
 void CANRxStartTask(void *argument);
+void StartATTITUDETask(void *argument);
 
 /* USER CODE BEGIN PFP */
 
@@ -143,7 +152,8 @@ void CANRxStartTask(void *argument);
 /* USER CODE BEGIN 0 */
 volatile uint32_t flag=0;
 uint32_t lost=0,sent=0;
-volatile uint16_t motor_cmd_i=0;
+volatile int16_t motor_cmd_i=0;
+volatile uint32_t g_last_rx_tick=0;
 /* USER CODE END 0 */
 
 /**
@@ -196,7 +206,7 @@ int main(void)
   int imu_ret=bsp_imu_init();
   if (imu_ret == 0) imu_ret = bsp_imu_config();
   printf("imu ret=%d\r\n",imu_ret);
-  motor_cmd_i=600;//实验室GM6020为电流控制
+  motor_cmd_i=600;//实验室GM6020为电流控制,已经由pid接管
   /* CAN is started later, after can_rxQueueHandle exists (see RTOS_QUEUES) */
   /* USER CODE END 2 */
 
@@ -218,7 +228,7 @@ int main(void)
 
   /* Create the queue(s) */
   /* creation of can_rxQueue */
-  can_rxQueueHandle = osMessageQueueNew (16, sizeof(CAN_RX_t), &can_rxQueue_attributes);
+  can_rxQueueHandle = osMessageQueueNew (16, sizeof(uint16_t), &can_rxQueue_attributes);
 
   /* USER CODE BEGIN RTOS_QUEUES */
   /* add queues, ... */
@@ -252,6 +262,9 @@ int main(void)
 
   /* creation of CANRxTask */
   CANRxTaskHandle = osThreadNew(CANRxStartTask, NULL, &CANRxTask_attributes);
+
+  /* creation of ATTITUDETask */
+  ATTITUDETaskHandle = osThreadNew(StartATTITUDETask, NULL, &ATTITUDETask_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
@@ -807,11 +820,42 @@ void StartPIDTask(void *argument)
 {
   /* USER CODE BEGIN StartPIDTask */
   /* Infinite loop */
+  static pid_ctrl_t pid;
+  pid_init(&pid,3.0f,0.4f,0.0f,-2000.0f,2000.0f,-2000.0f,2000.0f);
+  uint32_t now=osKernelGetTickCount();
   uint32_t tick=osKernelGetTickCount();
+  uint32_t print_tick=tick;
+  static uint32_t last=0;
+  float dt;
+  if (last==0) {
+    dt=0.01f;
+  }else {
+    dt=(now-last)/1000.0f;
+  }
+  last=now;
+  if (dt>PID_DT_MAX_S) dt=PID_DT_MAX_S;
+  if (dt<PID_DT_MIN_S) dt=PID_DT_MIN_S;
   for(;;)
   {
-    pid_ctrl_t pid;
-    osDelay(1);
+    float target=(HAL_GetTick()>3000u)?100.0f:0.0f;
+    int16_t rpm=gm6020_feedback_t.speed;
+    if (now - g_last_rx_tick > 100U) {      /* 100ms 没有反馈 = 断联 */
+      motor_cmd_i = 0;
+      pid_reset(&pid);                     /* 清积分，避免重连时冲击 */
+    } else {
+      float out=pid_update(&pid,target,rpm,dt);
+      if (out>pid.out_max) out=pid.out_max;
+      if (out<pid.out_min) out=pid.out_min;
+    }
+    //motor_cmd_i=(int16_t)out;
+    // if (HAL_GetTick()-print_tick>=10U) {
+    //   print_tick=HAL_GetTick();
+    //   bsp_uart_printf("pid dt=%.0f",dt);
+    //   bsp_uart_printf("target=%.0f  rpm=%d  cmd_i=%d\r\n",target,(int)rpm,(int)out);
+    // }
+    tick+=10U;
+    osDelayUntil(tick);
+
   }
   /* USER CODE END StartPIDTask */
 }
@@ -821,7 +865,6 @@ void StartPIDTask(void *argument)
 * @brief Function implementing the CANTxTask thread.
 * @param argument: Not used
 * @retval None
-*/
 /* USER CODE END Header_CANTxStartTask */
 void CANTxStartTask(void *argument)
 {
@@ -832,8 +875,8 @@ void CANTxStartTask(void *argument)
   uint32_t tick=osKernelGetTickCount();
   for(;;)
   {
-    uint16_t iq=motor_cmd_i;
-    uint8_t d[8]={(uint8_t )(iq>>8),(uint8_t)iq,0,0,0,0,0,0};
+    int16_t iq=motor_cmd_i;
+    uint8_t d[8]={(uint8_t )((uint16_t)iq>>8),(uint8_t)iq,0,0,0,0,0,0};
     int r = bsp_can_send(0x1FE, d, 8);//实验室为电流控制
     if (r == 0) ok++; else bad++;
     hfdcan1.ErrorCode = HAL_FDCAN_ERROR_NONE;
@@ -890,8 +933,61 @@ void CANRxStartTask(void *argument)
                       (unsigned long)g_can_rx_drop,
                       (unsigned long)g_can_rx_fail);
     }
+    g_last_rx_tick = HAL_GetTick();
   }
   /* USER CODE END CANRxStartTask */
+}
+
+/* USER CODE BEGIN Header_StartATTITUDETask */
+/**
+* @brief Function implementing the ATTITUDETask thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_StartATTITUDETask */
+void StartATTITUDETask(void *argument)
+{
+  /* USER CODE BEGIN StartATTITUDETask */
+  /* Infinite loop */
+  static attitude_t attitude;
+  attitude_init(&attitude,2.0f,0.01f);
+  uint32_t tick=osKernelGetTickCount();
+  uint32_t last=tick,print_tick=tick;
+
+  tick=(tick/5U+1U)+5U;
+  for(;;)
+  {
+    uint32_t now=osKernelGetTickCount();
+    float dt=(last==0)?0.005:(now-last)/1000.0f;
+    last=now;
+    if (dt<0.001f) dt=0.001f;
+    if (dt>0.05f) dt=0.05f;
+    int16_t a[3],g[3];
+    if (bsp_imu_read_raw(a, g) == 0)
+    {
+      float ax = a[0]/ACC_LSB_PER_G;             /* g */
+      float ay = a[1]/ACC_LSB_PER_G;
+      float az = a[2]/ACC_LSB_PER_G;
+
+      float gx = g[0]/GYRO_LSB_PER_DPS * BSP_IMU_DEG_TO_RAD;   /* rad/s */
+      float gy = g[1]/GYRO_LSB_PER_DPS * BSP_IMU_DEG_TO_RAD;
+      float gz = g[2]/GYRO_LSB_PER_DPS * BSP_IMU_DEG_TO_RAD;
+
+      attitude_update(&attitude, gx, gy, gz, ax, ay, az, dt);
+    }
+
+    if (HAL_GetTick() - print_tick >= 200U)
+    {
+      print_tick = HAL_GetTick();
+      bsp_uart_printf("roll=%.1f pitch=%.1f yaw=%.1f\r\n",
+                      attitude.roll  * 57.2958f,
+                      attitude.pitch * 57.2958f,
+                      attitude.yaw   * 57.2958f);
+    }
+    tick += 5U;
+    osDelayUntil(tick);
+  }
+  /* USER CODE END StartATTITUDETask */
 }
 
  /* MPU Configuration */

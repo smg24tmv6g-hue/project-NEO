@@ -31,16 +31,17 @@ static void test_i_only(void)
 {
     pid_ctrl_t p;
     pid_init(&p, 0.0f, 2.0f, 0.0f,-100.0f, 100.0f, -50.0f, 50.0f);
-    check_close("I: first update",pid_update(&p, 10.0f, 5.0f, 0.1f),1.0f);
-    check_close("I: second update",pid_update(&p, 10.0f, 5.0f, 0.1f),2.0f);
+    /* dt must stay inside [PID_DT_MIN_S, PID_DT_MAX_S] (0.001 .. 0.05) */
+    check_close("I: first update",pid_update(&p, 10.0f, 5.0f, 0.01f),0.1f);
+    check_close("I: second update",pid_update(&p, 10.0f, 5.0f, 0.01f),0.2f);
 }
 /* ... 其余用例 ... */
 static void test_d_only(void)
 {
     pid_ctrl_t p;
     pid_init(&p, 0.0f, 0.0f, 1.0f,-1000.0f, 1000.0f, -50.0f, 50.0f);
-    pid_update(&p, 10.0f, 0.0f, 0.1f);
-    check_close("D: error change",pid_update(&p, 5.0f, 0.0f, 0.1f),-50.0f);
+    pid_update(&p, 10.0f, 0.0f, 0.01f);          /* d = 10/0.01 = 1000 (at limit) */
+    check_close("D: error change",pid_update(&p, 5.0f, 0.0f, 0.01f),-500.0f);
 }
 static void test_clamp(void)
 {

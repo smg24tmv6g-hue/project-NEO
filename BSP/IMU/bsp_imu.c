@@ -12,7 +12,7 @@
 #define BSP_IMU_TIMEOUT 100
 #define ACC_LSB_PER_G 5460.0f//bmi088datasheet中6g量程的系数
 #define GYRO_LSB_PER_DPS 16.384f//2000dps的系数
-
+#define BSP_IMU_DEG_TO_RAD 0.01745329252f
 
 
 
