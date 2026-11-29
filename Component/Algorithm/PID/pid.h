@@ -1,9 +1,11 @@
 //
 // Created by 23146 on 2026/11/24.
 //
-
 #ifndef PID_H
 #define PID_H
+
+#define PID_DT_MIN_S 0.001f
+#define PID_DT_MAX_S 0.050f
 
 typedef struct {
     float kp,ki,kd;

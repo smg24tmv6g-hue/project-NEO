@@ -5,8 +5,6 @@
 #include "stddef.h"
 #include "pid.h"
 
-#define PID_DT_MIN 0.0005f
-#define PID_DT_MAX 0.5f
 
 void pid_init(pid_ctrl_t *p, float kp, float ki, float kd,float out_min, float out_max, float i_min, float i_max) {
         if (p==NULL) return;
@@ -31,7 +29,7 @@ void pid_reset(pid_ctrl_t *p) {
 
 float pid_update(pid_ctrl_t *p,float target,float feedback,float dt) {
         if (p==NULL||!p->inited) return 0.0f;
-        if (dt<PID_DT_MIN||dt>PID_DT_MAX) return p->out;
+        if (dt<PID_DT_MIN_S||dt>PID_DT_MAX_S) return p->out;
         float error=target-feedback;
         float p_term=p->kp*error;
         float d_term=p->kd*(error-p->last_error)/dt;

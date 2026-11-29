@@ -51,6 +51,8 @@ add_executable(${CMAKE_PROJECT_NAME}
         Component/Algorithm/PID/pid.c
         Component/GM6020/gm6020.h
         Component/GM6020/gm6020.c
+        Component/Algorithm/ATTITUDE/attitude.c
+        Component/Algorithm/ATTITUDE/attitude.h
 )
 
 # Add STM32CubeMX generated sources
@@ -72,6 +74,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
         BSP/CAN/bsp_can.c
         Core/Src/freertos.c
         Component/Algorithm/PID/pid.c
+        Component/Algorithm/ATTITUDE/attitude.c
         Component/GM6020/gm6020.c
 )
 
@@ -85,6 +88,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
         BSP/CAN
         Core/Inc
         Component/Algorithm/PID
+        Component/Algorithm/ATTITUDE
         Component/GM6020
 )
 

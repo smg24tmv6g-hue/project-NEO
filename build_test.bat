@@ -1,7 +1,22 @@
 @echo off
+setlocal
 set GCC=D:\MSYS2\ucrt64\bin\gcc.exe
-%GCC% -std=c11 -Wall -Wextra -I Component\Algorithm ^
-      -o TEST\pid_test.exe TEST\test_pid.c Component\Algorithm\pid.c -lm
-if errorlevel 1 ( echo BUILD FAILED & exit /b 1 )
-TEST\pid_test.exe
-echo exit=%errorlevel%
+set FAILED=0
+
+echo ==== PID host tests ====
+%GCC% -std=c11 -Wall -Wextra ^
+      -I Component\Algorithm\PID ^
+      -o TEST\pid_test.exe TEST\test_pid.c Component\Algorithm\PID\pid.c -lm
+if errorlevel 1 ( echo PID BUILD FAILED & set FAILED=1 ) else ( TEST\pid_test.exe )
+
+echo.
+echo ==== Attitude host tests ====
+%GCC% -std=c11 -Wall -Wextra ^
+      -I Component\Algorithm\ATTITUDE ^
+      -o TEST\attitude_test.exe TEST\test_attitude.c Component\Algorithm\ATTITUDE\attitude.c -lm
+if errorlevel 1 ( echo ATTITUDE BUILD FAILED & set FAILED=1 ) else ( TEST\attitude_test.exe )
+
+echo.
+if "%FAILED%"=="1" ( echo ==== SOME TESTS FAILED ==== & exit /b 1 )
+echo ==== ALL HOST TESTS PASSED ====
+exit /b 0
