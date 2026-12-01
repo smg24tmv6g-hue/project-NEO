@@ -123,7 +123,7 @@ const osMessageQueueAttr_t can_rxQueue_attributes = {
   .name = "can_rxQueue"
 };
 /* USER CODE BEGIN PV */
-extern GM6020_Feedback_t gm6020_feedback_t;
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -151,9 +151,8 @@ void StartATTITUDETask(void *argument);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 volatile uint32_t flag=0;
-uint32_t lost=0,sent=0;
-volatile int16_t motor_cmd_i=0;
 volatile uint32_t g_last_rx_tick=0;
+GM6020_t motor1;
 /* USER CODE END 0 */
 
 /**
@@ -194,19 +193,17 @@ int main(void)
   MX_SPI2_Init();
   MX_FDCAN1_Init();
   /* USER CODE BEGIN 2 */
-  uint8_t tx_byte='D';
   bsp_uart_init();
   bsp_buzzer_init();
   bsp_led_boot();
   bsp_led_set(0,0,255);
-  static uint32_t color_tick=0;
-  static uint8_t  color_active = 0;
-  static uint32_t imu_tick=0;
-  uint8_t rx_chunk[32];
-  int imu_ret=bsp_imu_init();
+
+  int imu_ret = bsp_imu_init();
   if (imu_ret == 0) imu_ret = bsp_imu_config();
-  printf("imu ret=%d\r\n",imu_ret);
-  motor_cmd_i=600;//实验室GM6020为电流控制,已经由pid接管
+  printf("imu ret=%d\r\n", imu_ret);
+
+  GM6020_Init(&motor1, 1);
+
   /* CAN is started later, after can_rxQueueHandle exists (see RTOS_QUEUES) */
   /* USER CODE END 2 */
 
@@ -228,7 +225,7 @@ int main(void)
 
   /* Create the queue(s) */
   /* creation of can_rxQueue */
-  can_rxQueueHandle = osMessageQueueNew (16, sizeof(uint16_t), &can_rxQueue_attributes);
+  can_rxQueueHandle = osMessageQueueNew (16, sizeof(CAN_RX_t), &can_rxQueue_attributes);
 
   /* USER CODE BEGIN RTOS_QUEUES */
   /* add queues, ... */
@@ -283,39 +280,7 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    if (HAL_GetTick()-imu_tick>=1000) {
-      imu_tick=HAL_GetTick();
-      int16_t a[3],g[3];
-      float amg[3],gdps[3];
-      if (bsp_imu_read_raw(a,g)==0&&bsp_imu_read_scaled(amg,gdps)==0) {
-        printf("A:%d %d %d | mg:%.0f %.0f %.0f | G:%d %d %d | dps:%.1f %.1f %.1f\r\n",
-                 a[0],a[1],a[2],amg[0],amg[1],amg[2],
-                 g[0],g[1],g[2],gdps[0],gdps[1],gdps[2]);
-      }
-    }
-    bsp_buzzer_tick();
-    if (flag==1) {
-      int ret=bsp_uart_send(&tx_byte,1);// 只发一次
-      if (ret==-1) {
-        bsp_led_set(0,255,255);
-      } else if (ret==-2) {
-        bsp_led_set(0,0,119);
-      } else if (ret==0) {
-        bsp_led_set(230,145,56);
-      }
-      color_tick=HAL_GetTick();
-      color_active=1;
-      bsp_buzzer_beep();
-      flag = 0;
-    }
-    if (color_active && (HAL_GetTick() - color_tick >= 300)) {
-      bsp_led_set(0, 0, 255); // 变回蓝色
-      color_active = 0;
-    }
-    int n=bsp_uart_read(rx_chunk, sizeof(rx_chunk));
-    if (n>0) {
-      bsp_uart_send(rx_chunk, (uint16_t)n);
-    }
+    /* never reached: osKernelStart() does not return */
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -741,12 +706,7 @@ void StartTask2(void *argument)
   // tick=(tick/200U+1U)*200U;
   for(;;)
   {
-    // bsp_uart_printf("task2 t=%lu Lyibin is the most handsome in the world %lu\r\n",(unsigned long)HAL_GetTick(),(unsigned long)HAL_GetTick());
-    // if ((HAL_GetTick()%1000U)<200U) {
-    //   bsp_uart_printf("LOST=%lu SENT=%lu\r\n",(unsigned long)lost,(unsigned long)sent);
-    // }
-    // tick+=200U;
-    // osDelayUntil(tick);
+    
   }
   /* USER CODE END StartTask2 */
 }
@@ -819,43 +779,39 @@ void StartIMUTask(void *argument)
 void StartPIDTask(void *argument)
 {
   /* USER CODE BEGIN StartPIDTask */
-  /* Infinite loop */
   static pid_ctrl_t pid;
   pid_init(&pid,3.0f,0.4f,0.0f,-2000.0f,2000.0f,-2000.0f,2000.0f);
-  uint32_t now=osKernelGetTickCount();
   uint32_t tick=osKernelGetTickCount();
   uint32_t print_tick=tick;
-  static uint32_t last=0;
-  float dt;
-  if (last==0) {
-    dt=0.01f;
-  }else {
-    dt=(now-last)/1000.0f;
-  }
-  last=now;
-  if (dt>PID_DT_MAX_S) dt=PID_DT_MAX_S;
-  if (dt<PID_DT_MIN_S) dt=PID_DT_MIN_S;
-  for(;;)
+  uint32_t last_tick=0;
+  tick=(tick/10U + 1U)*10U;//100Hz
+  for (;;)
   {
-    float target=(HAL_GetTick()>3000u)?100.0f:0.0f;
-    int16_t rpm=gm6020_feedback_t.speed;
-    if (now - g_last_rx_tick > 100U) {      /* 100ms 没有反馈 = 断联 */
-      motor_cmd_i = 0;
-      pid_reset(&pid);                     /* 清积分，避免重连时冲击 */
+    uint32_t now = osKernelGetTickCount();
+    float dt=(last_tick==0)?0.01f : (now-last_tick)/1000.0f;
+    last_tick=now;
+    if (dt<PID_DT_MIN_S) dt=PID_DT_MIN_S;
+    if (dt>PID_DT_MAX_S) dt=PID_DT_MAX_S;
+
+    float target=(HAL_GetTick()>3000u)?100.0f : 0.0f;//3秒后实现电机从不转到电流为的100阶跃
+    int16_t rpm=motor1.feedback.speed;//反馈的速度
+
+    if (HAL_GetTick()-g_last_rx_tick >100U) {
+      GM6020_SetCurrent(&motor1, 0);
+      pid_reset(&pid);
     } else {
-      float out=pid_update(&pid,target,rpm,dt);
-      if (out>pid.out_max) out=pid.out_max;
-      if (out<pid.out_min) out=pid.out_min;
+      float out=pid_update(&pid,target,(float)rpm, dt);
+      GM6020_SetCurrent(&motor1,(int16_t)out);
     }
-    //motor_cmd_i=(int16_t)out;
-    // if (HAL_GetTick()-print_tick>=10U) {
-    //   print_tick=HAL_GetTick();
-    //   bsp_uart_printf("pid dt=%.0f",dt);
-    //   bsp_uart_printf("target=%.0f  rpm=%d  cmd_i=%d\r\n",target,(int)rpm,(int)out);
-    // }
+
+    if (HAL_GetTick() - print_tick >= 50U) {
+      print_tick = HAL_GetTick();
+      bsp_uart_printf("tg:%.0f,rpm:%d,cmd:%d\r\n",
+                      target, (int)rpm, (int)motor1.target_current);
+    }//VOFA20Hz频率打印
+
     tick+=10U;
     osDelayUntil(tick);
-
   }
   /* USER CODE END StartPIDTask */
 }
@@ -865,25 +821,34 @@ void StartPIDTask(void *argument)
 * @brief Function implementing the CANTxTask thread.
 * @param argument: Not used
 * @retval None
+*/
 /* USER CODE END Header_CANTxStartTask */
 void CANTxStartTask(void *argument)
 {
   /* USER CODE BEGIN CANTxStartTask */
-  /* Infinite loop */
   uint32_t ok=0,bad=0;
   uint32_t print_tick=HAL_GetTick();
   uint32_t tick=osKernelGetTickCount();
-  for(;;)
+  const GM6020_t *motors[]={&motor1};//只控制我现在已经有的一个电机
+  for (;;)
   {
-    int16_t iq=motor_cmd_i;
-    uint8_t d[8]={(uint8_t )((uint16_t)iq>>8),(uint8_t)iq,0,0,0,0,0,0};
-    int r = bsp_can_send(0x1FE, d, 8);//实验室为电流控制
-    if (r == 0) ok++; else bad++;
+    uint32_t can_id;
+    uint8_t d[8];//控制帧一帧8字节
+    if (GM6020_PackFrame(motors,1,0,&can_id,d)) {
+      int r=bsp_can_send(can_id,d,8);
+      if (r==0) {
+        ok++;
+      }else {
+        bad++;
+      }
+    }
     hfdcan1.ErrorCode = HAL_FDCAN_ERROR_NONE;
-
-    if (HAL_GetTick() - print_tick >= 1000U) {
+    if (HAL_GetTick()-print_tick >=1000U) {
       print_tick = HAL_GetTick();
-      bsp_uart_printf("TX ok=%lu bad=%lu psr=0x%08lX ecr=0x%08lX\r\n",(unsigned long)ok, (unsigned long)bad,(unsigned long)hfdcan1.Instance->PSR,(unsigned long)hfdcan1.Instance->ECR);
+      bsp_uart_printf("TX ok=%lu bad=%lu psr=0x%08lX ecr=0x%08lX\r\n",
+                      (unsigned long)ok, (unsigned long)bad,
+                      (unsigned long)hfdcan1.Instance->PSR,
+                      (unsigned long)hfdcan1.Instance->ECR);
     }
     tick+=1U;
     osDelayUntil(tick);
@@ -906,20 +871,21 @@ void CANRxStartTask(void *argument)
   uint32_t print_tick = HAL_GetTick();
   for(;;)
   {
-    /* 1000ms timeout: if nothing arrives, report bus diagnostics once per second */
     if (osMessageQueueGet(can_rxQueueHandle, &rx_message, NULL, 1000U) == osOK) {
-      if (rx_message.data_len == 8 && rx_message.id == 0x205) {
-        GM6020_Parse(&gm6020_feedback_t, rx_message.data);
+      if (rx_message.id >= 0x204u && rx_message.id <= 0x20Bu && rx_message.data_len == 8) {
+        if (GM6020_ParseFrame(&motor1, rx_message.id, rx_message.data, rx_message.data_len)) {
+          motor1.last_rx_tick = HAL_GetTick();
+          motor1.online = 1;
+          g_last_rx_tick = motor1.last_rx_tick;
+        }
       }
 
       /* throttle prints to 500ms: 1kHz feedback would flood the UART */
       if (HAL_GetTick() - print_tick >= 500U) {
         print_tick = HAL_GetTick();
-        bsp_uart_printf("GM6020 id=1 angle=%u rpm=%d cur=%d temp=%u\r\n",
-                        gm6020_feedback_t.machine_raw_data,
-                        gm6020_feedback_t.speed,
-                        gm6020_feedback_t.current,
-                        gm6020_feedback_t.temperature);
+        bsp_uart_printf("GM6020 id=%u angle=%u rpm=%d cur=%d temp=%u\r\n",
+                 motor1.id, motor1.feedback.angle, motor1.feedback.speed,
+                 motor1.feedback.current, motor1.feedback.temperature);
       }
     } else {
       /* no frame for 1s -> show bus state and ISR counters to locate the break */
@@ -933,7 +899,6 @@ void CANRxStartTask(void *argument)
                       (unsigned long)g_can_rx_drop,
                       (unsigned long)g_can_rx_fail);
     }
-    g_last_rx_tick = HAL_GetTick();
   }
   /* USER CODE END CANRxStartTask */
 }
