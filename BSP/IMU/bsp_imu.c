@@ -14,8 +14,6 @@
 #define GYRO_LSB_PER_DPS 16.384f//2000dps的系数
 #define BSP_IMU_DEG_TO_RAD 0.01745329252f
 
-
-
 extern SPI_HandleTypeDef hspi2;
 
 static int acc_read_region(uint8_t region,uint8_t *buf,uint16_t len) {
@@ -32,7 +30,6 @@ static int acc_read_region(uint8_t region,uint8_t *buf,uint16_t len) {
     }
     return 0;
 }
-
 
 static int gyro_read_region(uint8_t region, uint8_t *buf, uint16_t len)
 {

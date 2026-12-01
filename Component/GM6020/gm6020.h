@@ -6,13 +6,24 @@
 #define GM6020_H
 #include <stdint.h>
 
+#define GM6020_MAX_PER_FRAME 4//一帧可以控制4台电机了
 typedef struct {
-    uint16_t machine_raw_data;
-    int16_t speed;
-    int16_t current;
-    uint8_t temperature;
+    uint16_t angle;//机械角度0~8191
+    int16_t speed;//rpm
+    int16_t current;//实际转矩电流
+    uint8_t temperature;//温度摄氏度
 }GM6020_Feedback_t;
 
+typedef struct {
+    uint8_t id;
+    int16_t target_current;
+    GM6020_Feedback_t feedback;
+    uint32_t last_rx_tick;
+    uint8_t online;
+}GM6020_t;
 
-void GM6020_Parse(GM6020_Feedback_t *motor,const uint8_t *data);;
+void GM6020_Init(GM6020_t *m,uint8_t id);//初始化电机ID
+int GM6020_ParseFrame(GM6020_t *m,uint32_t can_id,const uint8_t *data,uint8_t len);//解析帧 成功回1 id不匹配发0
+void GM6020_SetCurrent(GM6020_t *m,int16_t cur);//设置驱动电流
+int GM6020_PackFrame(const GM6020_t *const motor[],int count,uint8_t group,uint32_t *can_id,uint8_t data[8]);//组帧 塞入帧回1 没有电机回0
 #endif //GM6020_H

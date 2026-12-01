@@ -17,6 +17,13 @@ echo ==== Attitude host tests ====
 if errorlevel 1 ( echo ATTITUDE BUILD FAILED & set FAILED=1 ) else ( TEST\attitude_test.exe )
 
 echo.
+echo ==== GM6020 host tests ====
+%GCC% -std=c11 -Wall -Wextra ^
+      -I Component\GM6020 ^
+      -o TEST\gm6020_test.exe TEST\test_gm6020.c Component\GM6020\gm6020.c -lm
+if errorlevel 1 ( echo GM6020 BUILD FAILED & set FAILED=1 ) else ( TEST\gm6020_test.exe )
+
+echo.
 if "%FAILED%"=="1" ( echo ==== SOME TESTS FAILED ==== & exit /b 1 )
 echo ==== ALL HOST TESTS PASSED ====
 exit /b 0
