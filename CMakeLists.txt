@@ -53,6 +53,10 @@ add_executable(${CMAKE_PROJECT_NAME}
         Component/GM6020/gm6020.c
         Component/Algorithm/ATTITUDE/attitude.c
         Component/Algorithm/ATTITUDE/attitude.h
+        Component/REMOTE/remote.h
+        Component/REMOTE/remote.c
+        Application/app_control/app_control.c
+        Application/app_control/app_control.h
 )
 
 # Add STM32CubeMX generated sources
@@ -81,15 +85,19 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
-        App
+        Application
         BSP/LED
         BSP/UART
         BSP/IMU
         BSP/CAN
+        BSP/BUZZER
+        Component/ENCODE_WS2812
         Core/Inc
         Component/Algorithm/PID
         Component/Algorithm/ATTITUDE
         Component/GM6020
+        Component/REMOTE
+        Application/app_control
 )
 
 # Add project symbols (macros)
