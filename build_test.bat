@@ -24,6 +24,13 @@ echo ==== GM6020 host tests ====
 if errorlevel 1 ( echo GM6020 BUILD FAILED & set FAILED=1 ) else ( TEST\gm6020_test.exe )
 
 echo.
+echo ==== Remote (DBUS) host tests ====
+%GCC% -std=c11 -Wall -Wextra ^
+      -I Component\REMOTE ^
+      -o TEST\remote_test.exe TEST\test_remote.c Component\REMOTE\remote.c -lm
+if errorlevel 1 ( echo REMOTE BUILD FAILED & set FAILED=1 ) else ( TEST\remote_test.exe )
+
+echo.
 if "%FAILED%"=="1" ( echo ==== SOME TESTS FAILED ==== & exit /b 1 )
 echo ==== ALL HOST TESTS PASSED ====
 exit /b 0

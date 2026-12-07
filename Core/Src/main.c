@@ -24,8 +24,8 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "bsp_led.h"
-#include "../../Component/ENCODE_WS2812/ws2812_encode.h"
-#include "../../BSP/BUZZER/bsp_buzzer.h"
+#include "ws2812_encode.h"
+#include "bsp_buzzer.h"
 #include "bsp_uart.h"
 #include "bsp_imu.h"
 #include "bsp_can.h"
@@ -33,6 +33,8 @@
 #include "gm6020.h"
 #include "attitude.h"
 #include "FreeRTOS.h"
+#include "task.h"
+#include "remote.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -59,6 +61,7 @@ SPI_HandleTypeDef hspi6;
 
 TIM_HandleTypeDef htim12;
 
+UART_HandleTypeDef huart5;
 UART_HandleTypeDef huart1;
 
 /* Definitions for Task1 */
@@ -117,10 +120,17 @@ const osThreadAttr_t ATTITUDETask_attributes = {
   .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityAboveNormal,
 };
-/* Definitions for can_rxQueue */
-osMessageQueueId_t can_rxQueueHandle;
-const osMessageQueueAttr_t can_rxQueue_attributes = {
-  .name = "can_rxQueue"
+/* Definitions for RemoteTask */
+osThreadId_t RemoteTaskHandle;
+const osThreadAttr_t RemoteTask_attributes = {
+  .name = "RemoteTask",
+  .stack_size = 512 * 4,
+  .priority = (osPriority_t) osPriorityHigh,
+};
+/* Definitions for remote_rxQueue */
+osMessageQueueId_t remote_rxQueueHandle;
+const osMessageQueueAttr_t remote_rxQueue_attributes = {
+  .name = "remote_rxQueue"
 };
 /* USER CODE BEGIN PV */
 
@@ -135,6 +145,7 @@ static void MX_USART1_UART_Init(void);
 static void MX_SPI6_Init(void);
 static void MX_SPI2_Init(void);
 static void MX_FDCAN1_Init(void);
+static void MX_UART5_Init(void);
 void StartDefaultTask1(void *argument);
 void StartTask2(void *argument);
 void StartLEDTask(void *argument);
@@ -143,6 +154,7 @@ void StartPIDTask(void *argument);
 void CANTxStartTask(void *argument);
 void CANRxStartTask(void *argument);
 void StartATTITUDETask(void *argument);
+void RemoteStartTask(void *argument);
 
 /* USER CODE BEGIN PFP */
 
@@ -153,6 +165,17 @@ void StartATTITUDETask(void *argument);
 volatile uint32_t flag=0;
 volatile uint32_t g_last_rx_tick=0;
 GM6020_t motor1;
+Remote_t g_remote;//全局接口
+
+/* consistent snapshot for upper layers; returns false when offline */
+bool Remote_GetData(Remote_t *out)
+{
+    if (out==NULL) return false;
+    taskENTER_CRITICAL();
+    *out = g_remote;
+    taskEXIT_CRITICAL();
+    return out->online;
+}
 /* USER CODE END 0 */
 
 /**
@@ -192,6 +215,7 @@ int main(void)
   MX_SPI6_Init();
   MX_SPI2_Init();
   MX_FDCAN1_Init();
+  MX_UART5_Init();
   /* USER CODE BEGIN 2 */
   bsp_uart_init();
   bsp_buzzer_init();
@@ -224,11 +248,14 @@ int main(void)
   /* USER CODE END RTOS_TIMERS */
 
   /* Create the queue(s) */
-  /* creation of can_rxQueue */
-  can_rxQueueHandle = osMessageQueueNew (16, sizeof(CAN_RX_t), &can_rxQueue_attributes);
+  /* creation of remote_rxQueue */
+  remote_rxQueueHandle = osMessageQueueNew (8, 18, &remote_rxQueue_attributes);
 
   /* USER CODE BEGIN RTOS_QUEUES */
-  /* add queues, ... */
+  /* CAN queue is created here (not by CubeMX) so its item size is exactly
+   * sizeof(CAN_RX_t); a stale 2-byte size would truncate every frame. */
+  can_rxQueueHandle = osMessageQueueNew(16, sizeof(CAN_RX_t), NULL);
+
   /* Start CAN only after the RX queue exists, otherwise early frames are lost
    * and the RX FIFO can end up permanently full. */
   {
@@ -236,6 +263,9 @@ int main(void)
     bsp_uart_printf("can init ret=%d state=%u err=0x%08lX\r\n",
                     can_ret, (unsigned)hfdcan1.State, (unsigned long)hfdcan1.ErrorCode);
   }
+
+  /* remote queue exists now, safe to arm UART5 reception */
+  bsp_uart5_start();
   /* USER CODE END RTOS_QUEUES */
 
   /* Create the thread(s) */
@@ -262,6 +292,9 @@ int main(void)
 
   /* creation of ATTITUDETask */
   ATTITUDETaskHandle = osThreadNew(StartATTITUDETask, NULL, &ATTITUDETask_attributes);
+
+  /* creation of RemoteTask */
+  RemoteTaskHandle = osThreadNew(RemoteStartTask, NULL, &RemoteTask_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
@@ -543,6 +576,54 @@ static void MX_TIM12_Init(void)
 
   /* USER CODE END TIM12_Init 2 */
   HAL_TIM_MspPostInit(&htim12);
+
+}
+
+/**
+  * @brief UART5 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_UART5_Init(void)
+{
+
+  /* USER CODE BEGIN UART5_Init 0 */
+
+  /* USER CODE END UART5_Init 0 */
+
+  /* USER CODE BEGIN UART5_Init 1 */
+
+  /* USER CODE END UART5_Init 1 */
+  huart5.Instance = UART5;
+  huart5.Init.BaudRate = 100000;
+  huart5.Init.WordLength = UART_WORDLENGTH_8B;
+  huart5.Init.StopBits = UART_STOPBITS_1;
+  huart5.Init.Parity = UART_PARITY_EVEN;
+  huart5.Init.Mode = UART_MODE_RX;
+  huart5.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart5.Init.OverSampling = UART_OVERSAMPLING_16;
+  huart5.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
+  huart5.Init.ClockPrescaler = UART_PRESCALER_DIV1;
+  huart5.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;
+  if (HAL_UART_Init(&huart5) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_UARTEx_SetTxFifoThreshold(&huart5, UART_TXFIFO_THRESHOLD_1_8) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_UARTEx_SetRxFifoThreshold(&huart5, UART_RXFIFO_THRESHOLD_1_8) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_UARTEx_DisableFifoMode(&huart5) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN UART5_Init 2 */
+
+  /* USER CODE END UART5_Init 2 */
 
 }
 
@@ -953,6 +1034,47 @@ void StartATTITUDETask(void *argument)
     osDelayUntil(tick);
   }
   /* USER CODE END StartATTITUDETask */
+}
+
+/* USER CODE BEGIN Header_RemoteStartTask */
+/**
+* @brief Function implementing the RemoteTask thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_RemoteStartTask */
+void RemoteStartTask(void *argument)
+{
+  /* USER CODE BEGIN RemoteStartTask */
+  Remote_Msg_t msg;
+  Remote_t temp_remote_t;//局部接口判断数据合法性 不污染全局接口的值
+  for (;;) {
+    uint32_t now=osKernelGetTickCount();
+    if (osMessageQueueGet(remote_rxQueueHandle,&msg,NULL,20U)==osOK) {
+      if (Remote_Decode(msg.data,REMOTE_FRAME_LEN,&temp_remote_t))
+      {
+        temp_remote_t.last_update_tick = now;
+        temp_remote_t.online = true;
+        taskENTER_CRITICAL();
+        g_remote = temp_remote_t;//快照判断后从局部传递到全局
+        taskEXIT_CRITICAL();
+      }
+
+    }
+      taskENTER_CRITICAL();
+      if ((now-g_remote.last_update_tick)>REMOTE_TIMEOUT_MS) {
+        g_remote.online=false;
+      }
+      taskEXIT_CRITICAL();
+    bsp_uart_printf("ch0=%d ch1=%d ch2=%d,ch3=%d online=%d\r\n"),
+                      temp_remote_t.ch[0],//右摇杆左右
+                      temp_remote_t.ch[1],//右摇杆上下
+                      temp_remote_t.ch[2],//左摇杆左右
+                      temp_remote_t.ch[3],//左摇杆上下
+                      temp_remote_t.online;
+  }
+
+  /* USER CODE END RemoteStartTask */
 }
 
  /* MPU Configuration */

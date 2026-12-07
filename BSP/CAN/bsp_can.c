@@ -7,6 +7,9 @@
 
 extern FDCAN_HandleTypeDef hfdcan1;
 
+/* queue handle (created in main's RTOS_QUEUES with sizeof(CAN_RX_t)) */
+osMessageQueueId_t can_rxQueueHandle = NULL;
+
 int bsp_can_init(void)
 {
     if (HAL_FDCAN_ConfigGlobalFilter(&hfdcan1,
