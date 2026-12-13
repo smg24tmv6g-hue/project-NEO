@@ -35,6 +35,8 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "remote.h"
+#include "app_control.h"
+#include "app_cmd.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -64,19 +66,12 @@ TIM_HandleTypeDef htim12;
 UART_HandleTypeDef huart5;
 UART_HandleTypeDef huart1;
 
-/* Definitions for Task1 */
-osThreadId_t Task1Handle;
-const osThreadAttr_t Task1_attributes = {
-  .name = "Task1",
-  .stack_size = 512 * 4,
-  .priority = (osPriority_t) osPriorityAboveNormal,
-};
-/* Definitions for Task2 */
-osThreadId_t Task2Handle;
-const osThreadAttr_t Task2_attributes = {
-  .name = "Task2",
-  .stack_size = 512 * 4,
-  .priority = (osPriority_t) osPriorityNormal,
+/* Definitions for TelemetryTask */
+osThreadId_t TelemetryTaskHandle;
+const osThreadAttr_t TelemetryTask_attributes = {
+  .name = "TelemetryTask",
+  .stack_size = 256 * 4,
+  .priority = (osPriority_t) osPriorityLow,
 };
 /* Definitions for LEDTask */
 osThreadId_t LEDTaskHandle;
@@ -146,8 +141,7 @@ static void MX_SPI6_Init(void);
 static void MX_SPI2_Init(void);
 static void MX_FDCAN1_Init(void);
 static void MX_UART5_Init(void);
-void StartDefaultTask1(void *argument);
-void StartTask2(void *argument);
+void StartTelemetryTask(void *argument);
 void StartLEDTask(void *argument);
 void StartIMUTask(void *argument);
 void StartPIDTask(void *argument);
@@ -166,6 +160,7 @@ volatile uint32_t flag=0;
 volatile uint32_t g_last_rx_tick=0;
 GM6020_t motor1;
 Remote_t g_remote;//全局接口
+app_out_t g_app_out;        /* latest app-control output, for telemetry */
 
 /* consistent snapshot for upper layers; returns false when offline */
 bool Remote_GetData(Remote_t *out)
@@ -269,11 +264,8 @@ int main(void)
   /* USER CODE END RTOS_QUEUES */
 
   /* Create the thread(s) */
-  /* creation of Task1 */
-  Task1Handle = osThreadNew(StartDefaultTask1, NULL, &Task1_attributes);
-
-  /* creation of Task2 */
-  Task2Handle = osThreadNew(StartTask2, NULL, &Task2_attributes);
+  /* creation of TelemetryTask */
+  TelemetryTaskHandle = osThreadNew(StartTelemetryTask, NULL, &TelemetryTask_attributes);
 
   /* creation of LEDTask */
   LEDTaskHandle = osThreadNew(StartLEDTask, NULL, &LEDTask_attributes);
@@ -746,50 +738,34 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {
 }
 /* USER CODE END 4 */
 
-/* USER CODE BEGIN Header_StartDefaultTask1 */
+/* USER CODE BEGIN Header_StartTelemetryTask */
 /**
-  * @brief  Function implementing the Task1 thread.
+  * @brief  Function implementing the TelemetryTask thread.
   * @param  argument: Not used
   * @retval None
   */
-/* USER CODE END Header_StartDefaultTask1 */
-void StartDefaultTask1(void *argument)
+/* USER CODE END Header_StartTelemetryTask */
+void StartTelemetryTask(void *argument)
 {
   /* USER CODE BEGIN 5 */
-  /* Infinite loop */
-  // uint32_t tick=osKernelGetTickCount();
-  // tick=(tick/20U+1U)*20U;
+  uint32_t tick=osKernelGetTickCount();
+  tick=(tick/200U+1U)*200U;
   for(;;)
   {
-   // if ((bsp_uart_printf("T1 %lu\r\n",(unsigned long)HAL_GetTick()))==0){
-   //    sent++;
-   //  }else {
-   //    lost++;
-   //  }
-   //  tick+=20U;
-   //  osDelayUntil(tick);
+    Remote_t rc;
+    bool rc_ok=Remote_GetData(&rc);
+    app_out_t snap;
+    taskENTER_CRITICAL();
+    snap = g_app_out;
+    taskEXIT_CRITICAL();
+    bsp_uart_printf("st=%d tg=%.0f rpm=%d cmd=%d fault=0x%lX rc=%d ch2=%d\r\n",
+                    (int)snap.state, snap.target_rpm,
+                    (int)motor1.feedback.speed, (int)motor1.target_current,
+                    (unsigned long)snap.fault_reason, rc_ok ? 1 : 0, rc.ch[2]);
+    tick+=200U;
+    osDelayUntil(tick);
   }
   /* USER CODE END 5 */
-}
-
-/* USER CODE BEGIN Header_StartTask2 */
-/**
-* @brief Function implementing the Task2 thread.
-* @param argument: Not used
-* @retval None
-*/
-/* USER CODE END Header_StartTask2 */
-void StartTask2(void *argument)
-{
-  /* USER CODE BEGIN StartTask2 */
-  /* Infinite loop */
-  // uint32_t tick=osKernelGetTickCount();
-  // tick=(tick/200U+1U)*200U;
-  for(;;)
-  {
-    
-  }
-  /* USER CODE END StartTask2 */
 }
 
 /* USER CODE BEGIN Header_StartLEDTask */
@@ -861,37 +837,56 @@ void StartPIDTask(void *argument)
 {
   /* USER CODE BEGIN StartPIDTask */
   static pid_ctrl_t pid;
-  pid_init(&pid,3.0f,0.4f,0.0f,-2000.0f,2000.0f,-2000.0f,2000.0f);
-  uint32_t tick=osKernelGetTickCount();
-  uint32_t print_tick=tick;
-  uint32_t last_tick=0;
-  tick=(tick/10U + 1U)*10U;//100Hz
+  static app_control_t g_ac;
+  static bool inited=false;
+
+  if (!inited) {
+      APP_Control_Init(&g_ac);
+      pid_init(&pid, 3.0f, 0.4f, 0.0f, -2000.0f, 2000.0f, -2000.0f, 2000.0f);
+      inited = true;
+  }
+
+  uint32_t tick = osKernelGetTickCount();
+  uint32_t last_tick = 0;
+  tick = (tick / 10U + 1U) * 10U;          /* 100 Hz */
+
   for (;;)
   {
+    /* measured dt */
     uint32_t now = osKernelGetTickCount();
-    float dt=(last_tick==0)?0.01f : (now-last_tick)/1000.0f;
-    last_tick=now;
-    if (dt<PID_DT_MIN_S) dt=PID_DT_MIN_S;
-    if (dt>PID_DT_MAX_S) dt=PID_DT_MAX_S;
+    float dt = (last_tick == 0) ? 0.01f : (now - last_tick) / 1000.0f;
+    last_tick = now;
+    if (dt < PID_DT_MIN_S) dt = PID_DT_MIN_S;
+    if (dt > PID_DT_MAX_S) dt = PID_DT_MAX_S;
 
-    float target=(HAL_GetTick()>3000u)?100.0f : 0.0f;//3秒后实现电机从不转到电流为的100阶跃
-    int16_t rpm=motor1.feedback.speed;//反馈的速度
+    /* command from remote (adapter keeps app independent of DBUS) */
+    Remote_t rc;
+    bool rc_ok = Remote_GetData(&rc);
+    app_cmd_t cmd;
+    App_CmdFromRemote(rc_ok ? &rc : NULL, &cmd);
 
-    if (HAL_GetTick()-g_last_rx_tick >100U) {
-      GM6020_SetCurrent(&motor1, 0);
-      pid_reset(&pid);
+    /* feedback */
+    app_fb_t fb;
+    fb.rpm          = (float)motor1.feedback.speed;
+    fb.motor_online = (HAL_GetTick() - g_last_rx_tick) < 100U;
+    fb.over_temp    = motor1.feedback.temperature > 60U;
+
+    /* state machine */
+    app_out_t out;
+    APP_Control_Step(&g_ac, &cmd, &fb, dt, &out);
+    taskENTER_CRITICAL();
+    g_app_out = out;
+    taskEXIT_CRITICAL();
+
+    /* output */
+    if (out.pid_enable) {
+        float u = pid_update(&pid, out.target_rpm, fb.rpm, dt);
+        GM6020_SetCurrent(&motor1, (int16_t)u);
     } else {
-      float out=pid_update(&pid,target,(float)rpm, dt);
-      GM6020_SetCurrent(&motor1,(int16_t)out);
+        GM6020_SetCurrent(&motor1, 0);
+        pid_reset(&pid);
     }
-
-    if (HAL_GetTick() - print_tick >= 50U) {
-      print_tick = HAL_GetTick();
-      bsp_uart_printf("tg:%.0f,rpm:%d,cmd:%d\r\n",
-                      target, (int)rpm, (int)motor1.target_current);
-    }//VOFA20Hz频率打印
-
-    tick+=10U;
+    tick += 10U;
     osDelayUntil(tick);
   }
   /* USER CODE END StartPIDTask */
@@ -1066,12 +1061,6 @@ void RemoteStartTask(void *argument)
         g_remote.online=false;
       }
       taskEXIT_CRITICAL();
-    bsp_uart_printf("ch0=%d ch1=%d ch2=%d,ch3=%d online=%d\r\n"),
-                      temp_remote_t.ch[0],//右摇杆左右
-                      temp_remote_t.ch[1],//右摇杆上下
-                      temp_remote_t.ch[2],//左摇杆左右
-                      temp_remote_t.ch[3],//左摇杆上下
-                      temp_remote_t.online;
   }
 
   /* USER CODE END RemoteStartTask */

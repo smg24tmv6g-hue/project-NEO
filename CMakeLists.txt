@@ -57,6 +57,8 @@ add_executable(${CMAKE_PROJECT_NAME}
         Component/REMOTE/remote.c
         Application/app_control/app_control.c
         Application/app_control/app_control.h
+        Application/app_control/app_cmd.c
+        Application/app_control/app_cmd.h
 )
 
 # Add STM32CubeMX generated sources
