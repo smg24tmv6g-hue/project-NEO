@@ -2,7 +2,48 @@
 // Created by 23146 on 2026/12/4.
 //
 
-#ifndef APP_CONTOL_H
-#define APP_CONTOL_H
+#ifndef APP_CONTROL_H
+#define APP_CONTROL_H
+#include <stdint.h>
+#include <stdbool.h>
+#include "stddef.h"
 
-#endif //APP_CONTOL_H
+typedef enum {
+    APP_INIT=0,//初始化
+    APP_IDLE,//点击就绪 不使能就不转
+    APP_RUN,//闭环运行
+    APP_FAULT,//失败 人工复位
+}app_state_t;
+
+typedef struct {
+    float target_rpm;
+    bool enable;
+    bool alive;
+}app_cmd_t;//指令层
+
+typedef struct {
+    float rpm;
+    bool motor_online;
+    bool over_temp;
+}app_fb_t;//反馈数据
+
+#define APP_FAULT_CMD_LOST (1u<<0)
+#define APP_FAULT_MOTOR_LOST (1u<<1)
+#define APP_FAULT_OVER_TEMP (1u<<2)//三种失败原因
+
+typedef struct {
+    app_state_t state;
+    float target_rpm;//pid的目标
+    bool pid_enable;//pid使能 false使能失败
+    uint32_t fault_reason;
+}app_out_t;
+
+typedef struct {
+    app_state_t state;
+    bool enable_prev;
+    float state_time;
+}app_control_t;
+void APP_Control_Init(app_control_t *ac);
+
+void APP_Control_Step(app_control_t *ac,const app_cmd_t *cmd,const app_fb_t *fd,float dt,app_out_t *out);
+#endif //APP_CONTROL_H
