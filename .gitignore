@@ -16,3 +16,6 @@ cmake-build-*/
 
 # stray screenshots
 img.png
+
+# 自己练习的代码（不纳入仓库）
+Code by self/
