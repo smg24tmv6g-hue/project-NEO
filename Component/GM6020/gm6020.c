@@ -37,17 +37,18 @@ int GM6020_PackFrame(const GM6020_t *const motors[], int count,
                      uint8_t group, uint32_t *can_id, uint8_t data[8])
 {
     if (motors == 0 || can_id == 0 || data == 0 || count <= 0) return 0;
-    uint8_t id_lo=(group==0)?1:5;//组内第一个ID
-    uint8_t id_hi=(group==0)?4:7;//组内最后一个ID//group0为1~4 group1为5~7还有手册给的NULl位
+    uint8_t id_low=(group==0)?1:5;//组内第一个ID
+    uint8_t id_high=(group==0)?4:7;//组内最后一个ID group0为1~4 group1为5~7还有手册给的NULl位
     *can_id=(group==0)?0x1FEu:0x2FEu;//确定本组的ID范围和CANID
     for (int i=0; i<8; i++) data[i] = 0;//空槽清零
     int filled=0;
     for (int i=0;i<count;i++) {
         const GM6020_t *m=motors[i];
         if (m==0) continue;
-        if (m->id<id_lo || m->id>id_hi) continue; //不属于这组则跳过
-        int slot = (int)m->id-(int)id_lo;//0..3
-        int16_t c = m->target_current;
+        if (m->id<id_low || m->id>id_high) continue; //不属于这组则跳过
+        int slot = (int)m->id-(int)id_low;//0到3
+        //目前只能做到在一帧里控制电机转动电流
+        int16_t c= m->target_current;
         data[slot*2+0]=(uint8_t)((uint16_t)c>>8);//高字节
         data[slot*2+1]=(uint8_t)((uint16_t)c & 0xFFu);//低字节
         filled++;

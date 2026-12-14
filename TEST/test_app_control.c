@@ -1,6 +1,6 @@
 //
-// Host unit test for the application control state machine.
-// Pure logic: no HAL, no RTOS.
+// 应用层控制状态机的主机单测.
+// 纯逻辑: 不依赖 HAL, 不依赖 RTOS.
 //
 #include <stdio.h>
 #include "app_control.h"
@@ -23,7 +23,7 @@ static void check_close(const char *name, float got, float want)
     else           { printf("[ OK ] %-36s got=%.2f\n", name, got); }
 }
 
-/* one step helper: run the state machine once */
+/* 单步辅助: 运行一次状态机 */
 static void step(app_control_t *ac, app_cmd_t *cmd, app_fb_t *fb, app_out_t *out)
 {
     APP_Control_Step(ac, cmd, fb, 0.01f, out);
@@ -39,7 +39,7 @@ static void set_ok(app_cmd_t *cmd, app_fb_t *fb)
     fb->over_temp    = false;
 }
 
-/* 1) power-on: first step moves INIT -> IDLE, no output */
+/* 1) 上电: 第一拍 INIT -> IDLE, 无输出 */
 static void test_power_on(void)
 {
     app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
@@ -53,7 +53,7 @@ static void test_power_on(void)
     check_close("power-on: target=0",   out.target_rpm, 0.0f);
 }
 
-/* 2) enable already high at boot must NOT start the motor */
+/* 2) 上电时使能已为高电平, 不得启动电机 */
 static void test_no_start_without_edge(void)
 {
     app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
@@ -68,7 +68,7 @@ static void test_no_start_without_edge(void)
     check_int("no edge: pid off",    out.pid_enable, false);
 }
 
-/* 3) rising edge of enable starts the loop */
+/* 3) 使能上升沿启动闭环 */
 static void test_enable_edge_starts(void)
 {
     app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
@@ -85,7 +85,7 @@ static void test_enable_edge_starts(void)
     check_close("edge: target",    out.target_rpm, 100.0f);
 }
 
-/* 4) releasing enable stops the loop */
+/* 4) 松开使能停止闭环 */
 static void test_release_stops(void)
 {
     app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
@@ -100,7 +100,7 @@ static void test_release_stops(void)
     check_close("release: target=0", out.target_rpm, 0.0f);
 }
 
-/* 5) command source lost while RUN -> FAULT */
+/* 5) RUN 中指令源丢失 -> FAULT */
 static void test_cmd_lost_fault(void)
 {
     app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
@@ -118,7 +118,7 @@ static void test_cmd_lost_fault(void)
     check_close("cmd lost: target=0",  out.target_rpm, 0.0f);
 }
 
-/* 6) motor feedback lost while RUN -> FAULT */
+/* 6) RUN 中电机反馈丢失 -> FAULT */
 static void test_motor_lost_fault(void)
 {
     app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
@@ -134,7 +134,7 @@ static void test_motor_lost_fault(void)
     check_int("motor lost: reason bit",  (out.fault_reason & APP_FAULT_MOTOR_LOST) != 0, 1);
 }
 
-/* 7) over temperature -> FAULT */
+/* 7) 过温 -> FAULT */
 static void test_over_temp_fault(void)
 {
     app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
@@ -143,13 +143,13 @@ static void test_over_temp_fault(void)
     fb.over_temp = true;
 
     step(&ac, &cmd, &fb, &out);        /* INIT -> IDLE */
-    step(&ac, &cmd, &fb, &out);        /* IDLE + fault -> FAULT */
+    step(&ac, &cmd, &fb, &out);        /* IDLE + 故障 -> FAULT */
 
     check_int("over temp: state=FAULT", ac.state, APP_FAULT);
     check_int("over temp: reason bit",  (out.fault_reason & APP_FAULT_OVER_TEMP) != 0, 1);
 }
 
-/* 8) FAULT latches: clearing the fault alone must not resume */
+/* 8) FAULT 锁存: 仅故障消失不得恢复 */
 static void test_fault_latched(void)
 {
     app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
@@ -167,7 +167,7 @@ static void test_fault_latched(void)
     check_int("latched: pid off",     out.pid_enable, false);
 }
 
-/* 9) FAULT -> release enable -> press again -> RUN */
+/* 9) FAULT -> 松开使能 -> 再按下 -> RUN */
 static void test_fault_recover(void)
 {
     app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;

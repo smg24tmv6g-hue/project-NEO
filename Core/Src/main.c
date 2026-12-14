@@ -162,7 +162,7 @@ GM6020_t motor1;
 Remote_t g_remote;//全局接口
 app_out_t g_app_out;        /* latest app-control output, for telemetry */
 
-/* consistent snapshot for upper layers; returns false when offline */
+/* 给上层的一致性快照; 离线时返回 false */
 bool Remote_GetData(Remote_t *out)
 {
     if (out==NULL) return false;
@@ -223,7 +223,7 @@ int main(void)
 
   GM6020_Init(&motor1, 1);
 
-  /* CAN is started later, after can_rxQueueHandle exists (see RTOS_QUEUES) */
+  /* CAN 稍后启动(等 can_rxQueueHandle 创建, 见 RTOS_QUEUES) */
   /* USER CODE END 2 */
 
   /* Init scheduler */
@@ -247,19 +247,18 @@ int main(void)
   remote_rxQueueHandle = osMessageQueueNew (8, 18, &remote_rxQueue_attributes);
 
   /* USER CODE BEGIN RTOS_QUEUES */
-  /* CAN queue is created here (not by CubeMX) so its item size is exactly
-   * sizeof(CAN_RX_t); a stale 2-byte size would truncate every frame. */
+  /* CAN 队列在这里创建(不由 CubeMX 生成), 条目大小正好是 sizeof(CAN_RX_t);
+   * 以前被重置成 2 字节, 每帧都会被截断。 */
   can_rxQueueHandle = osMessageQueueNew(16, sizeof(CAN_RX_t), NULL);
 
-  /* Start CAN only after the RX queue exists, otherwise early frames are lost
-   * and the RX FIFO can end up permanently full. */
+  /* 队列存在后才启动 CAN, 否则早期帧会丢, 且 RX FIFO 可能被填满后再也不触发中断 */
   {
     int can_ret = bsp_can_init();
     bsp_uart_printf("can init ret=%d state=%u err=0x%08lX\r\n",
                     can_ret, (unsigned)hfdcan1.State, (unsigned long)hfdcan1.ErrorCode);
   }
 
-  /* remote queue exists now, safe to arm UART5 reception */
+  /* 遥控队列已创建, 可以启动 UART5 接收 */
   bsp_uart5_start();
   /* USER CODE END RTOS_QUEUES */
 
@@ -305,7 +304,7 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    /* never reached: osKernelStart() does not return */
+    /* 不会执行到这里: osKernelStart() 不返回 */
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -848,37 +847,37 @@ void StartPIDTask(void *argument)
 
   uint32_t tick = osKernelGetTickCount();
   uint32_t last_tick = 0;
-  tick = (tick / 10U + 1U) * 10U;          /* 100 Hz */
+  tick = (tick / 10U + 1U) * 10U;          /* 100Hz */
 
   for (;;)
   {
-    /* measured dt */
+    /* 实测周期 */
     uint32_t now = osKernelGetTickCount();
     float dt = (last_tick == 0) ? 0.01f : (now - last_tick) / 1000.0f;
     last_tick = now;
     if (dt < PID_DT_MIN_S) dt = PID_DT_MIN_S;
     if (dt > PID_DT_MAX_S) dt = PID_DT_MAX_S;
 
-    /* command from remote (adapter keeps app independent of DBUS) */
+    /* 遥控 -> 统一指令(适配层隔离 DBUS) */
     Remote_t rc;
     bool rc_ok = Remote_GetData(&rc);
     app_cmd_t cmd;
     App_CmdFromRemote(rc_ok ? &rc : NULL, &cmd);
 
-    /* feedback */
+    /* 反馈 */
     app_fb_t fb;
     fb.rpm          = (float)motor1.feedback.speed;
     fb.motor_online = (HAL_GetTick() - g_last_rx_tick) < 100U;
     fb.over_temp    = motor1.feedback.temperature > 60U;
 
-    /* state machine */
+    /* 状态机 */
     app_out_t out;
     APP_Control_Step(&g_ac, &cmd, &fb, dt, &out);
     taskENTER_CRITICAL();
     g_app_out = out;
     taskEXIT_CRITICAL();
 
-    /* output */
+    /* 输出 */
     if (out.pid_enable) {
         float u = pid_update(&pid, out.target_rpm, fb.rpm, dt);
         GM6020_SetCurrent(&motor1, (int16_t)u);
@@ -910,7 +909,7 @@ void CANTxStartTask(void *argument)
   {
     uint32_t can_id;
     uint8_t d[8];//控制帧一帧8字节
-    if (GM6020_PackFrame(motors,1,0,&can_id,d)) {
+    if (GM6020_PackFrame(motors,1,0,&can_id,d)) {//装帧成功再进行数据发送
       int r=bsp_can_send(can_id,d,8);
       if (r==0) {
         ok++;
@@ -956,7 +955,7 @@ void CANRxStartTask(void *argument)
         }
       }
 
-      /* throttle prints to 500ms: 1kHz feedback would flood the UART */
+      /* 打印节流到 500ms: 1kHz 反馈会把串口刷爆 */
       if (HAL_GetTick() - print_tick >= 500U) {
         print_tick = HAL_GetTick();
         bsp_uart_printf("GM6020 id=%u angle=%u rpm=%d cur=%d temp=%u\r\n",
@@ -964,7 +963,7 @@ void CANRxStartTask(void *argument)
                  motor1.feedback.current, motor1.feedback.temperature);
       }
     } else {
-      /* no frame for 1s -> show bus state and ISR counters to locate the break */
+      /* 1s 没收到帧 -> 打印总线状态和 ISR 计数, 定位断在哪 */
       extern volatile uint32_t g_can_isr_cnt, g_can_rx_ok, g_can_rx_drop, g_can_rx_fail;
       bsp_uart_printf("CAN idle: err=0x%08lX psr=0x%08lX ecr=0x%08lX isr=%lu ok=%lu drop=%lu fail=%lu\r\n",
                       (unsigned long)hfdcan1.ErrorCode,

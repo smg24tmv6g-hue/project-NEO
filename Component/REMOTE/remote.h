@@ -13,7 +13,7 @@
 #define REMOTE_TIMEOUT_MS 200U
 
 typedef struct {
-    uint8_t data[REMOTE_FRAME_LEN];
+    uint8_t data[REMOTE_FRAME_LEN];//原始18字节DBUS帧
 } Remote_Msg_t;
 
 typedef struct {
