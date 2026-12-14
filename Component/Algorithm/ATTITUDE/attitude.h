@@ -14,7 +14,7 @@ typedef struct {
     float q[4];//四元数 w,x,y,z
     float integral[3];//误差积分
     float roll, pitch, yaw;//单位rad
-    int inited;
+    int inited;//是否已初始化
 } attitude_t;
 
 void attitude_init(attitude_t *a, float kp, float ki);//初始化系数

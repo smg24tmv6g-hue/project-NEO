@@ -15,11 +15,11 @@ typedef struct {
 }GM6020_Feedback_t;
 
 typedef struct {
-    uint8_t id;
-    int16_t target_current;
-    GM6020_Feedback_t feedback;
-    uint32_t last_rx_tick;
-    uint8_t online;
+    uint8_t id;//电机拨码ID(1~7)
+    int16_t target_current;//目标电流(码,-16384~16384)
+    GM6020_Feedback_t feedback;//最新反馈数据
+    uint32_t last_rx_tick;//最后一次收到反馈的时间
+    uint8_t online;//在线标志
 }GM6020_t;
 
 void GM6020_Init(GM6020_t *m,uint8_t id);//初始化电机ID

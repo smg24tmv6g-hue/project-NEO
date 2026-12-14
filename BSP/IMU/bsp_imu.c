@@ -10,9 +10,6 @@
 #define GYRO_CS_LOW() HAL_GPIO_WritePin(GPIOC,GPIO_PIN_3,GPIO_PIN_RESET)
 #define GYRO_CS_HIGH() HAL_GPIO_WritePin(GPIOC,GPIO_PIN_3,GPIO_PIN_SET)
 #define BSP_IMU_TIMEOUT 100
-#define ACC_LSB_PER_G 5460.0f//bmi088datasheet中6g量程的系数
-#define GYRO_LSB_PER_DPS 16.384f//2000dps的系数
-#define BSP_IMU_DEG_TO_RAD 0.01745329252f
 
 extern SPI_HandleTypeDef hspi2;
 

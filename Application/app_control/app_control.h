@@ -16,15 +16,15 @@ typedef enum {
 }app_state_t;
 
 typedef struct {
-    float target_rpm;
-    bool enable;
-    bool alive;
+    float target_rpm;//目标转速rpm
+    bool enable;//使能请求
+    bool alive;//指令源在线
 }app_cmd_t;//指令层
 
 typedef struct {
-    float rpm;
-    bool motor_online;
-    bool over_temp;
+    float rpm;//实际转速rpm
+    bool motor_online;//电机反馈是否新鲜
+    bool over_temp;//是否过温
 }app_fb_t;//反馈数据
 
 #define APP_FAULT_CMD_LOST (1u<<0)
@@ -32,16 +32,16 @@ typedef struct {
 #define APP_FAULT_OVER_TEMP (1u<<2)//三种失败原因
 
 typedef struct {
-    app_state_t state;
+    app_state_t state;//当前状态
     float target_rpm;//pid的目标
     bool pid_enable;//pid使能 false使能失败
-    uint32_t fault_reason;
+    uint32_t fault_reason;//故障原因位标志
 }app_out_t;
 
 typedef struct {
-    app_state_t state;
-    bool enable_prev;
-    float state_time;
+    app_state_t state;//当前状态
+    bool enable_prev;//上一拍的使能请求(用于上升沿判断)
+    float state_time;//当前状态持续时间(s)
 }app_control_t;
 void APP_Control_Init(app_control_t *ac);
 

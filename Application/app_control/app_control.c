@@ -16,7 +16,7 @@ void APP_Control_Step(app_control_t *ac, const app_cmd_t *cmd,
 {
     if (ac==NULL || cmd==NULL || fb==NULL || out==NULL) return;
     //输出默认值
-        out->target_rpm =0.0f;
+    out->target_rpm =0.0f;
     out->pid_enable =false;
     out->fault_reason=0;
     //故障检测(叠加状态)

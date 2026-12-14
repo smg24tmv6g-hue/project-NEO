@@ -1,6 +1,6 @@
 //
-// Host unit test for the DBUS/remote decoder.
-// Frames are synthesized with a bit-packing helper (no hardware needed).
+// DBUS 遥控解包的主机单测.
+// 用位打包辅助函数合成帧(无需硬件).
 //
 #include <stdio.h>
 #include <string.h>
@@ -30,7 +30,7 @@ static void check_close(const char *name, float got, float want)
     else                           { printf("[ OK ] %-34s got=%.3f\n", name, got); }
 }
 
-/* pack ch0..ch3 (11 bit, LSB first) + switches + dial into one 18-byte frame */
+/* 把 ch0..ch3(11位, 低位在前) + 拨杆 + 拨轮 打包成一个18字节帧 */
 static void make_frame(uint8_t *b, int c0, int c1, int c2, int c3,
                        int s1, int s2, int dial)
 {
@@ -75,7 +75,7 @@ static void test_extremes(void)
     check_int("extreme: sw1", r.sw[1], 3);
 }
 
-/* a disconnected / unpaired receiver sends junk: must be rejected */
+/* 未配对/断线的接收机会发垃圾: 必须拒绝 */
 static void test_garbage(void)
 {
     uint8_t b[REMOTE_FRAME_LEN];
@@ -87,11 +87,11 @@ static void test_garbage(void)
     memset(b, 0xFF, sizeof(b));
     check_bool("reject: all ones", Remote_Decode(b, REMOTE_FRAME_LEN, &r), false);
 
-    make_frame(b, 1024, 1024, 1024, 1024, 0, 1, 0);   /* switch == 0 is invalid */
+    make_frame(b, 1024, 1024, 1024, 1024, 0, 1, 0);   /* switch == 0 非法 */
     check_bool("reject: switch 0", Remote_Decode(b, REMOTE_FRAME_LEN, &r), false);
 }
 
-/* dial is a full 16-bit value, must not be masked to 11 bit */
+/* 拨轮是完整16位, 不能被掩成11位 */
 static void test_dial(void)
 {
     uint8_t b[REMOTE_FRAME_LEN];

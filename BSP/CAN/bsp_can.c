@@ -7,7 +7,7 @@
 
 extern FDCAN_HandleTypeDef hfdcan1;
 
-/* queue handle (created in main's RTOS_QUEUES with sizeof(CAN_RX_t)) */
+/* 队列句柄(在 main 的 RTOS_QUEUES 里用 sizeof(CAN_RX_t) 创建) */
 osMessageQueueId_t can_rxQueueHandle = NULL;
 
 int bsp_can_init(void)
@@ -37,16 +37,16 @@ int bsp_can_send(uint32_t id, const uint8_t *data, uint8_t len)
     return (HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &h, (uint8_t *)data) == HAL_OK) ? 0 : -2;
 }
 
-/* debug counters (volatile: written in ISR, read in task) */
+/* 调试计数(ISR 里写, 任务里读, 所以加 volatile) */
 volatile uint32_t g_can_isr_cnt = 0;
 volatile uint32_t g_can_rx_ok = 0;
 volatile uint32_t g_can_rx_drop = 0;
 volatile uint32_t g_can_rx_fail = 0;
 
-/* ISR: fetch frames and push them into the queue only.
- * No parsing, no printing, no blocking.
- * IMPORTANT: always drain the RX FIFO. If we leave frames in it, the FIFO
- * becomes full, RF0N stops being set and the interrupt never fires again. */
+/* ISR: 只取帧、入队.
+ * 不解析、不打印、不阻塞.
+ * 重要: 必须把 RX FIFO 排空. 若留着帧, FIFO 满了之后 RF0N 不再置位,
+ * 中断就再也不会进来了. */
 void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hcan, uint32_t RxFifo0ITs)
 {
     if (hcan->Instance != FDCAN1) return;
@@ -73,7 +73,7 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hcan, uint32_t RxFifo0ITs)
                 g_can_rx_drop++;
             }
         } else {
-            g_can_rx_drop++;              /* queue not created yet: discard, but keep FIFO empty */
+            g_can_rx_drop++;              /* 队列还没创建: 丢弃, 但仍要把 FIFO 排空 */
         }
     }
 }

@@ -3,22 +3,17 @@
 //
 #ifndef BSP_CAN_H
 #define BSP_CAN_H
-#define ACC_LSB_PER_G 5460.0f//bmi088datasheet中6g量程的系数
-#define GYRO_LSB_PER_DPS 16.384f//2000dps的系数
-#define BSP_IMU_DEG_TO_RAD 0.01745329252f
-
 #include <stdint.h>
 
 #include "cmsis_os2.h"
 
-/* RX frame queue: the ISR pushes every received frame here,
- * CANRxTask pops and parses them. */
+/* 接收帧队列: ISR 把每帧塞进来, CANRxTask 取出并解析 */
 extern osMessageQueueId_t can_rxQueueHandle;
 
 typedef struct {
-    uint32_t id;
-    uint8_t  data[8];
-    uint8_t  data_len;
+    uint32_t id;//CAN标识符
+    uint8_t  data[8];//原始数据
+    uint8_t  data_len;//数据长度(字节)
 } CAN_RX_t;
 
 int bsp_can_init(void);

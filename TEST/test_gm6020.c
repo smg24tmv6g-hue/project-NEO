@@ -1,5 +1,5 @@
 //
-// Host unit test for the GM6020 driver (parsing, clamping, frame packing).
+// GM6020 驱动的主机单测(解析, 限幅, 组帧).
 //
 #include <stdio.h>
 #include "gm6020.h"
@@ -17,14 +17,14 @@ static void check_int(const char *name, long got, long want)
     }
 }
 
-/* feedback frame: 0x204 + id, big endian fields */
+/* 反馈帧: 0x204 + id, 大端字段 */
 static void test_parse(void)
 {
     GM6020_t m;
     GM6020_Init(&m, 1);
 
-    /* angle = 0x1F40 = 8000, speed = 0xFF9C = -100,
-       current = 0x0064 = 100, temp = 25 */
+    /* 角度=0x1F40=8000, 转速=0xFF9C=-100,
+       电流=0x0064=100, 温度=25 */
     uint8_t d[8] = {0x1F, 0x40, 0xFF, 0x9C, 0x00, 0x64, 25, 0};
 
     check_int("parse: matched",      GM6020_ParseFrame(&m, 0x205, d, 8), 1);
@@ -36,7 +36,7 @@ static void test_parse(void)
     check_int("parse: short frame",  GM6020_ParseFrame(&m, 0x205, d, 7), 0);
 }
 
-/* command clamping to +-16384 */
+/* 指令限幅到 +-16384 */
 static void test_clamp(void)
 {
     GM6020_t m;
@@ -52,7 +52,7 @@ static void test_clamp(void)
     check_int("clamp: pass", m.target_current, 500);
 }
 
-/* group 0 has IDs 1..4 on CAN ID 0x1FE */
+/* 第0组 ID 1..4 使用 CAN ID 0x1FE */
 static void test_pack_group0(void)
 {
     GM6020_t m1, m3;
@@ -75,7 +75,7 @@ static void test_pack_group0(void)
     check_int("g0: empty 3", d[3], 0);
 }
 
-/* group 1 has IDs 5..7 on CAN ID 0x2FE */
+/* 第1组 ID 5..7 使用 CAN ID 0x2FE */
 static void test_pack_group1(void)
 {
     GM6020_t m6;
@@ -92,7 +92,7 @@ static void test_pack_group1(void)
     check_int("g1: low",    d[3], 0xF4);
 }
 
-/* motors that do not belong to the requested group are skipped */
+/* 不属于本组的电机被跳过 */
 static void test_group_filter(void)
 {
     GM6020_t m6;

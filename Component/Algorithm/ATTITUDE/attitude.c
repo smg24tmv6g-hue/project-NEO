@@ -1,12 +1,12 @@
 //
 // Created by 23146 on 2026/11/29.
-// Mahony AHRS: gyro integration + accelerometer gravity correction.
-// Pure math, no hardware dependency (host-testable).
+// Mahony 姿态解算: 陀螺积分 + 加速度计重力方向修正
+// 纯数学, 不依赖硬件(可在PC上单测)
 //
 #include "attitude.h"
 #include <math.h>
 
-/* clamp for the gyro-bias estimator (rad/s) */
+/* 陀螺零偏估计的积分限幅(rad/s) */
 #define ATT_INTEGRAL_MAX 0.5f
 
 static void attitude_update_euler(attitude_t *a)
@@ -51,25 +51,25 @@ void attitude_update(attitude_t *a,
     if (a == 0 || !a->inited) return;
     if (dt < ATT_DT_MIN_S || dt > ATT_DT_MAX_S) return;
 
-    /* (1) normalize accel; skip correction when the magnitude is implausible */
+    /* (1) 加速度归一化; 模长异常时跳过修正 */
     float n = sqrtf(ax * ax + ay * ay + az * az);
     if (n < 0.001f) return;
     float use_acc = 1.0f;
     if (n < 0.3f || n > 3.0f) use_acc = 0.0f;
     float axn = ax / n, ayn = ay / n, azn = az / n;
-    /* (2) predicted gravity direction in the body frame */
+    /* (2) 用当前四元数预测机体系下的重力方向 */
     float q0 = a->q[0], q1 = a->q[1], q2 = a->q[2], q3 = a->q[3];
     float vx = 2.0f * (q1 * q3 - q0 * q2);
     float vy = 2.0f * (q0 * q1 + q2 * q3);
     float vz = q0 * q0 - q1 * q1 - q2 * q2 + q3 * q3;
-    /* (3) error = measured x predicted */
+    /* (3) 误差 = 实测重力 x 预测重力 */
     float ex = 0.0f, ey = 0.0f, ez = 0.0f;
     if (use_acc > 0.5f) {
         ex = ayn * vz - azn * vy;
         ey = azn * vx - axn * vz;
         ez = axn * vy - ayn * vx;
     }
-    /* (4) integrate the error (gyro bias estimate), clamped */
+    /* (4) 误差积分(陀螺零偏估计), 带限幅 */
     a->integral[0] += ex * dt;
     a->integral[1] += ey * dt;
     a->integral[2] += ez * dt;
@@ -78,11 +78,11 @@ void attitude_update(attitude_t *a,
         if (a->integral[i] >  ATT_INTEGRAL_MAX) a->integral[i] =  ATT_INTEGRAL_MAX;
         if (a->integral[i] < -ATT_INTEGRAL_MAX) a->integral[i] = -ATT_INTEGRAL_MAX;
     }
-    /* (5) corrected angular rate */
+    /* (5) 修正后的角速度 */
     float wx = gx + a->kp * ex + a->ki * a->integral[0];
     float wy = gy + a->kp * ey + a->ki * a->integral[1];
     float wz = gz + a->kp * ez + a->ki * a->integral[2];
-    /* (6) qdot = 0.5 * q (x) [0, w] */
+    /* (6) 四元数微分 qdot = 0.5 * q (x) [0, w] */
     float dq0 = 0.5f * (-q1 * wx - q2 * wy - q3 * wz);
     float dq1 = 0.5f * ( q0 * wx + q2 * wz - q3 * wy);
     float dq2 = 0.5f * ( q0 * wy - q1 * wz + q3 * wx);
@@ -91,14 +91,14 @@ void attitude_update(attitude_t *a,
     q1 += dq1 * dt;
     q2 += dq2 * dt;
     q3 += dq3 * dt;
-    /* (7) normalize */
+    /* (7) 归一化 */
     float qn = sqrtf(q0 * q0 + q1 * q1 + q2 * q2 + q3 * q3);
     if (qn < 1e-6f) return;
     a->q[0] = q0 / qn;
     a->q[1] = q1 / qn;
     a->q[2] = q2 / qn;
     a->q[3] = q3 / qn;
-    /* (8) refresh cached euler angles */
+    /* (8) 刷新缓存的欧拉角 */
     attitude_update_euler(a);
 }
 
