@@ -32,11 +32,21 @@ static void step(app_control_t *ac, app_cmd_t *cmd, app_fb_t *fb, app_out_t *out
 static void set_ok(app_cmd_t *cmd, app_fb_t *fb)
 {
     cmd->target_rpm = 100.0f;
-    cmd->enable     = false;
-    cmd->alive      = true;
-    fb->rpm          = 0.0f;
+    cmd->target_angle=0.0f;
+    cmd->enable = false;
+    cmd->mode = APP_MODE_SPEED;
+    cmd->alive = true;
+    fb->angle_deg = 0.0f;
+    fb->rpm = 0.0f;
     fb->motor_online = true;
-    fb->over_temp    = false;
+    fb->over_temp = false;
+}
+
+static void goto_run(app_control_t *ac, app_cmd_t *cmd, app_fb_t *fb, app_out_t *out)
+{
+    step(ac, cmd, fb, out);        /* INIT -> IDLE */
+    cmd->enable = true;
+    step(ac, cmd, fb, out);        /* IDLE -> RUN */
 }
 
 /* 1) 上电: 第一拍 INIT -> IDLE, 无输出 */
@@ -185,6 +195,171 @@ static void test_fault_recover(void)
     check_int("recover: pid on",    out.pid_enable, true);
 }
 
+/* 10) RUN 中急停 -> FAULT + ESTOP 位 */
+static void test_estop_in_run(void)
+{
+    app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
+    APP_Control_Init(&ac); set_ok(&cmd, &fb);
+    goto_run(&ac, &cmd, &fb, &out);
+
+    cmd.mode = APP_MODE_ESTOP;
+    step(&ac, &cmd, &fb, &out);
+
+    check_int("estop run: state=FAULT", ac.state, APP_FAULT);
+    check_int("estop run: fault bit", (out.fault_reason & APP_FAULT_ESTOP) != 0, 1);
+    check_int("estop run: pid off",    out.pid_enable, false);
+}
+
+/* 11) IDLE 中急停 -> FAULT */
+static void test_estop_in_idle(void)
+{
+    app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
+    APP_Control_Init(&ac); set_ok(&cmd, &fb);
+    step(&ac, &cmd, &fb, &out);          /* INIT -> IDLE */
+
+    cmd.mode = APP_MODE_ESTOP;
+    step(&ac, &cmd, &fb, &out);
+
+    check_int("estop idle: state=FAULT", ac.state, APP_FAULT);
+    check_int("estop idle: fault bit", (out.fault_reason & APP_FAULT_ESTOP) != 0, 1);
+}
+
+/* 12) 急停锁存: 模式回到 SPEED、使能仍为 1 也不恢复 */
+static void test_estop_latched(void)
+{
+    app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
+    APP_Control_Init(&ac); set_ok(&cmd, &fb);
+    goto_run(&ac, &cmd, &fb, &out);
+    cmd.mode = APP_MODE_ESTOP; step(&ac, &cmd, &fb, &out);   /* FAULT */
+
+    cmd.mode = APP_MODE_SPEED;
+    step(&ac, &cmd, &fb, &out);
+    step(&ac, &cmd, &fb, &out);
+
+    check_int("estop latched: stays FAULT", ac.state, APP_FAULT);
+    check_int("estop latched: pid off",     out.pid_enable, false);
+}
+
+/* 13) 急停恢复: 松开使能再按下 -> RUN */
+static void test_estop_recover(void)
+{
+    app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
+    APP_Control_Init(&ac); set_ok(&cmd, &fb);
+    goto_run(&ac, &cmd, &fb, &out);
+    cmd.mode = APP_MODE_ESTOP; step(&ac, &cmd, &fb, &out);   /* FAULT */
+
+    cmd.mode   = APP_MODE_SPEED;
+    cmd.enable = false; step(&ac, &cmd, &fb, &out);   /* 松开 */
+    cmd.enable = true;  step(&ac, &cmd, &fb, &out);   /* 再按下 */
+
+    check_int("estop recover: state=RUN", ac.state, APP_RUN);
+    check_int("estop recover: pid on",    out.pid_enable, true);
+}
+
+/* 14) SPEED -> POSITION 无扰: 先以当前角度为目标, 下一拍才跟摇杆 */
+static void test_mode_switch_bumpless(void)
+{
+    app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
+    APP_Control_Init(&ac); set_ok(&cmd, &fb);
+    goto_run(&ac, &cmd, &fb, &out);
+
+    fb.angle_deg    = 12.5f;
+    cmd.mode        = APP_MODE_POSITION;
+    cmd.target_angle = 50.0f;
+    step(&ac, &cmd, &fb, &out);
+
+    check_close("switch: target=angle", out.target_angle, 12.5f);
+    check_int("switch: mode",           out.mode, APP_MODE_POSITION);
+    check_int("switch: pid on",         out.pid_enable, true);
+
+    step(&ac, &cmd, &fb, &out);
+    check_close("next: target=cmd",     out.target_angle, 50.0f);
+}
+
+/* 15) 位置目标限幅 +-80 */
+static void test_position_clamp(void)
+{
+    app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
+    APP_Control_Init(&ac); set_ok(&cmd, &fb);
+    goto_run(&ac, &cmd, &fb, &out);
+
+    cmd.mode = APP_MODE_POSITION;
+    step(&ac, &cmd, &fb, &out);          /* 切换拍: 目标=当前角度 */
+
+    cmd.target_angle = 100.0f;
+    step(&ac, &cmd, &fb, &out);
+    check_close("clamp: +100 -> 80", out.target_angle, 80.0f);
+
+    cmd.target_angle = -100.0f;
+    step(&ac, &cmd, &fb, &out);
+    check_close("clamp: -100 -> -80", out.target_angle, -80.0f);
+}
+
+/* 16) 直接以位置模式进入 RUN: 先捕获当前角度 */
+static void test_position_enter_run(void)
+{
+    app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
+    APP_Control_Init(&ac); set_ok(&cmd, &fb);
+    step(&ac, &cmd, &fb, &out);          /* INIT -> IDLE */
+
+    fb.angle_deg     = 7.5f;
+    cmd.mode         = APP_MODE_POSITION;
+    cmd.target_angle = 30.0f;
+    cmd.enable       = true;
+    step(&ac, &cmd, &fb, &out);          /* IDLE -> RUN (位置模式) */
+
+    check_int("enter pos: state=RUN",    ac.state, APP_RUN);
+    check_close("enter pos: target=angle", out.target_angle, 7.5f);
+
+    step(&ac, &cmd, &fb, &out);
+    check_close("enter pos: next target=cmd", out.target_angle, 30.0f);
+}
+
+/* 17) 速度模式输出 target_rpm */
+static void test_mode_speed_output(void)
+{
+    app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
+    APP_Control_Init(&ac); set_ok(&cmd, &fb);
+    goto_run(&ac, &cmd, &fb, &out);
+
+    cmd.target_rpm = 150.0f;
+    step(&ac, &cmd, &fb, &out);
+
+    check_close("speed: target_rpm", out.target_rpm, 150.0f);
+    check_int("speed: mode=SPEED",   out.mode, APP_MODE_SPEED);
+    check_int("speed: pid on",       out.pid_enable, true);
+}
+
+/* 18) IDLE 时零输出 */
+static void test_idle_no_output(void)
+{
+    app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
+    APP_Control_Init(&ac); set_ok(&cmd, &fb);
+    fb.angle_deg = 25.0f;
+    step(&ac, &cmd, &fb, &out);          /* INIT -> IDLE */
+
+    check_int("idle: pid off",       out.pid_enable, false);
+    check_close("idle: target_rpm=0", out.target_rpm, 0.0f);
+    check_close("idle: target_angle=angle", out.target_angle, 25.0f);
+}
+
+/* 19) 故障位可叠加: ESTOP | CMD_LOST */
+static void test_fault_bits_combine(void)
+{
+    app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
+    APP_Control_Init(&ac); set_ok(&cmd, &fb);
+    goto_run(&ac, &cmd, &fb, &out);
+
+    cmd.mode  = APP_MODE_ESTOP;
+    cmd.alive = false;
+    step(&ac, &cmd, &fb, &out);
+
+    check_int("fault combine: state=FAULT", ac.state, APP_FAULT);
+    check_int("fault combine: bits",
+              out.fault_reason & (APP_FAULT_ESTOP | APP_FAULT_CMD_LOST),
+              APP_FAULT_ESTOP | APP_FAULT_CMD_LOST);
+}
+
 int main(void)
 {
     test_power_on();
@@ -196,6 +371,16 @@ int main(void)
     test_over_temp_fault();
     test_fault_latched();
     test_fault_recover();
+    test_estop_in_run();
+    test_estop_in_idle();
+    test_estop_latched();
+    test_estop_recover();
+    test_mode_switch_bumpless();
+    test_position_clamp();
+    test_position_enter_run();
+    test_mode_speed_output();
+    test_idle_no_output();
+    test_fault_bits_combine();
 
     printf("\n==== %d/%d passed ====\n", g_total - g_fail, g_total);
     return (g_fail == 0) ? 0 : 1;
