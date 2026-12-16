@@ -23,7 +23,7 @@ RTOS：FreeRTOS（CMSIS-RTOS2 接口，tick 1 kHz，heap 32 KB）
 | GM6020 驱动 | 电流模式，控制帧 `0x1FE`，反馈帧 `0x205`，对象化 + 多电机组帧 |
 | 失联保护 | 遥控 200 ms 无有效帧、电机反馈 100 ms 无帧、过温 → 零电流 + 撤使能 |
 | 姿态解算 | BMI088（SPI2）→ Mahony（200 Hz）→ roll/pitch/yaw |
-| 状态指示 | WS2812（SPI6 编码）当前为演示灯语，状态映射见"已知限制" |
+| 状态指示 | WS2812（SPI6 编码）按 `app_out.state` 映射：IDLE 琥珀慢闪 / RUN 速度 青 / RUN 位置 蓝 / FAULT 红快闪 |
 | 遥测 | 独立低优先级任务 5 Hz 输出 `st/tg/rpm/cmd/fault/rc/ch2` |
 
 ---
@@ -183,7 +183,7 @@ USART1 → bsp_uart_printf("st=%d tg=%.0f rpm=%d cmd=%d fault=0x%lX rc=%d ch2=%d
 | 任务 | 优先级(CMSIS) | 栈 | 周期/触发 | 职责 |
 |---|---|---|---|---|
 | TelemetryTask | Low (8) | 1 KB | 200 ms | 遥测输出 |
-| LEDTask | Normal (24) | 1 KB | 500 ms | 灯语 |
+| LEDTask | Normal (24) | 1 KB | 100 ms | 按状态/模式显示灯语 |
 | IMUTask | AboveNormal (32) | 2 KB | 100 ms | 读 BMI088 并换算 |
 | PIDTask | AboveNormal (32) | 2 KB | 10 ms | 状态机 + PID + 电流输出 |
 | CANTxTask | AboveNormal (32) | 2 KB | 1 ms | 组帧并发送电流指令 |
@@ -318,7 +318,6 @@ build_test.bat
 
 ## 10. 已知限制与后续计划
 
-- **LED 状态指示**：当前为演示灯语；计划按 `app_out_t.state` 映射（IDLE 蓝呼吸 / RUN 绿常亮 / FAULT 红快闪）。
 - **指令源抽象**：`app_cmd` 目前只有遥控适配；后续可加串口/上位机适配，或升级为 `cmd_source_t` 接口。
 - **PID 真机整定**：数据已有一组初值（kp=3, ki=0.4），阶跃指标仍在补测。
 - **看门狗/参数保存**：尚未接入 IWDG、未做参数掉电保存。
