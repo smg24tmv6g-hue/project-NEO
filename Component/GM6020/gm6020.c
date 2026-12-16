@@ -56,3 +56,14 @@ int GM6020_PackFrame(const GM6020_t *const motors[], int count,
     return (filled>0)?1:0;
 }
 
+float GM6020_AngleDiffDeg(float target_deg,float actual_deg) {
+    float err = target_deg - actual_deg;
+    if (err >  180.0f) err -= 360.0f;
+    if (err < -180.0f) err += 360.0f;
+    return err;
+}
+
+float GM6020_AngleToDeg(uint16_t angle) {
+    float deg=(angle*360.0f/8192.0f);
+    return deg;
+}

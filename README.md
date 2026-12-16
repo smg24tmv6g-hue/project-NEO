@@ -3,7 +3,7 @@
 RoboMaster 电控二阶段考核项目。目标不是"把功能堆出来"，而是做一个**别人能看懂、能上手、能扩展**的嵌入式控制框架：
 
 - **分层清晰**：Core / BSP / Component / Application，依赖单向；
-- **逻辑可测**：算法和协议组件零 HAL 依赖，94 条主机断言在 PC 上跑；
+- **逻辑可测**：算法和协议组件零 HAL 依赖，130 条主机断言在 PC 上跑；
 - **异常成体系**：失联、反馈丢失、过温统一进 FAULT，默认输出为零（fail-safe）；
 - **可扩展**：电机对象化、指令源适配层（`app_cmd`），换硬件/换输入源不改应用层。
 
@@ -242,7 +242,7 @@ st=3 tg=0 rpm=0 cmd=0 fault=0x3 rc=0 ch2=1024
 
 ## 7. 关键设计决策
 
-1. **Component 零 HAL 依赖** → 能在 PC 上编译、单测（94 条断言）；协议/算法改动不依赖硬件即可验证。
+1. **Component 零 HAL 依赖** → 能在 PC 上编译、单测（130 条断言）；协议/算法改动不依赖硬件即可验证。
 2. **ISR 只做搬运** → 中断里只 `osMessageQueuePut(..., timeout=0)` / 计数；解析、打印、控制都在任务里。避免中断延时和阻塞。
 3. **队列传事件，快照传状态** → CAN/DBUS 帧用队列（一帧都不能丢）；`g_remote`/`g_app_out` 用"结构体 + 临界区拷贝"（只要最新值）。
 4. **电机对象化** → `GM6020_t` 打包身份/指令/反馈/健康状态；多电机只是对象数组（`motors[]`）和 `PackFrame` 的槽位计算。
@@ -285,10 +285,10 @@ build_test.bat
 |---|---|---|
 | PID | `TEST/test_pid.c` | 14 |
 | 姿态 | `TEST/test_attitude.c` | 11 |
-| GM6020 | `TEST/test_gm6020.c` | 24 |
+| GM6020 | `TEST/test_gm6020.c` | 34 |
 | 遥控（DBUS） | `TEST/test_remote.c` | 20 |
-| 状态机 | `TEST/test_app_control.c` | 25 |
-| **合计** | | **94** |
+| 状态机 | `TEST/test_app_control.c` | 51 |
+| **合计** | | **130** |
 
 ### 板上验证步骤（6.5）
 
@@ -310,7 +310,7 @@ build_test.bat
 | 遥控 DBUS 接收与解包 | 通过（UART5 实测 8E1；手册写 8E2） |
 | 姿态解算 | 静态水平 roll/pitch < 1°；倾角跟随正常；yaw 无磁力计会漂 |
 | PID 开环标定 | 电流码 600 → 约 330 rpm（K≈0.55 rpm/code） |
-| 主机单测 | 94/94 通过 |
+| 主机单测 | 130/130 通过 |
 
 （其余实测数据以 `TEST_LOG.md` 为准，本节随测试更新。）
 
@@ -332,7 +332,6 @@ build_test.bat
 |---|---|
 | [`TEST_LOG.md`](TEST_LOG.md) | 逐章测试记录：现象→假设→证据→修复 |
 | [`docs/INTERVIEW_QA.md`](docs/INTERVIEW_QA.md) | 面试 Q&A：按框架/外设/RTOS/控制/调试分类，含真实踩坑 |
-| [`docs/STUDY_MAP.md`](docs/STUDY_MAP.md) | 复习地图 + 自测题库 |
 
 ---
 

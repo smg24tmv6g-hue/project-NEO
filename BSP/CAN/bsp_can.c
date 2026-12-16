@@ -37,7 +37,7 @@ int bsp_can_send(uint32_t id, const uint8_t *data, uint8_t len)
     return (HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &h, (uint8_t *)data) == HAL_OK) ? 0 : -2;
 }
 
-/* 调试计数(ISR 里写, 任务里读, 所以加 volatile) */
+//调试计数(ISR 里写, 任务里读, 所以加 volatile)
 volatile uint32_t g_can_isr_cnt = 0;
 volatile uint32_t g_can_rx_ok = 0;
 volatile uint32_t g_can_rx_drop = 0;

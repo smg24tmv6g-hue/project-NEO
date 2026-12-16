@@ -1,5 +1,5 @@
-//
-// GM6020 驱动的主机单测(解析, 限幅, 组帧).
+﻿//
+// GM6020 椹卞姩鐨勪富鏈哄崟娴?瑙ｆ瀽, 闄愬箙, 缁勫抚).
 //
 #include <stdio.h>
 #include "gm6020.h"
@@ -17,14 +17,27 @@ static void check_int(const char *name, long got, long want)
     }
 }
 
-/* 反馈帧: 0x204 + id, 大端字段 */
+static void check_close(const char *name, float got, float want)
+{
+    float d = got - want;
+    if (d < 0) d = -d;
+    g_total++;
+    if (d > 0.01f) {
+        printf("[FAIL] %-30s got=%.3f want=%.3f\n", name, got, want);
+        g_fail++;
+    } else {
+        printf("[ OK ] %-30s got=%.3f\n", name, got);
+    }
+}
+
+/* 鍙嶉甯? 0x204 + id, 澶х瀛楁 */
 static void test_parse(void)
 {
     GM6020_t m;
     GM6020_Init(&m, 1);
 
-    /* 角度=0x1F40=8000, 转速=0xFF9C=-100,
-       电流=0x0064=100, 温度=25 */
+    /* 瑙掑害=0x1F40=8000, 杞€?0xFF9C=-100,
+       鐢垫祦=0x0064=100, 娓╁害=25 */
     uint8_t d[8] = {0x1F, 0x40, 0xFF, 0x9C, 0x00, 0x64, 25, 0};
 
     check_int("parse: matched",      GM6020_ParseFrame(&m, 0x205, d, 8), 1);
@@ -36,7 +49,7 @@ static void test_parse(void)
     check_int("parse: short frame",  GM6020_ParseFrame(&m, 0x205, d, 7), 0);
 }
 
-/* 指令限幅到 +-16384 */
+/* 鎸囦护闄愬箙鍒?+-16384 */
 static void test_clamp(void)
 {
     GM6020_t m;
@@ -52,7 +65,7 @@ static void test_clamp(void)
     check_int("clamp: pass", m.target_current, 500);
 }
 
-/* 第0组 ID 1..4 使用 CAN ID 0x1FE */
+/* 绗?缁?ID 1..4 浣跨敤 CAN ID 0x1FE */
 static void test_pack_group0(void)
 {
     GM6020_t m1, m3;
@@ -75,7 +88,7 @@ static void test_pack_group0(void)
     check_int("g0: empty 3", d[3], 0);
 }
 
-/* 第1组 ID 5..7 使用 CAN ID 0x2FE */
+/* 绗?缁?ID 5..7 浣跨敤 CAN ID 0x2FE */
 static void test_pack_group1(void)
 {
     GM6020_t m6;
@@ -92,7 +105,7 @@ static void test_pack_group1(void)
     check_int("g1: low",    d[3], 0xF4);
 }
 
-/* 不属于本组的电机被跳过 */
+/* 涓嶅睘浜庢湰缁勭殑鐢垫満琚烦杩?*/
 static void test_group_filter(void)
 {
     GM6020_t m6;
@@ -106,6 +119,26 @@ static void test_group_filter(void)
     check_int("empty list",   GM6020_PackFrame(motors, 0, 0, &id, d), 0);
 }
 
+/* 瑙掑害鎹㈢畻: 0~8191 -> 0~360掳 */
+static void test_angle_to_deg(void)
+{
+    check_close("deg: 0",    GM6020_AngleToDeg(0),    0.0f);
+    check_close("deg: 2048", GM6020_AngleToDeg(2048), 90.0f);
+    check_close("deg: 4096", GM6020_AngleToDeg(4096), 180.0f);
+    check_close("deg: 8191", GM6020_AngleToDeg(8191), 359.956f);
+}
+
+/* 鍗风粫: 瑙掑害宸蛋鏈€鐭矾寰?(-180, 180] */
+static void test_angle_diff(void)
+{
+    check_close("diff: 10/350", GM6020_AngleDiffDeg(10.0f, 350.0f),  20.0f);
+    check_close("diff: 350/10", GM6020_AngleDiffDeg(350.0f, 10.0f), -20.0f);
+    check_close("diff: 1/359",  GM6020_AngleDiffDeg(1.0f, 359.0f),    2.0f);
+    check_close("diff: 359/1",  GM6020_AngleDiffDeg(359.0f, 1.0f),   -2.0f);
+    check_close("diff: same",   GM6020_AngleDiffDeg(90.0f, 90.0f),    0.0f);
+    check_close("diff: +180",   GM6020_AngleDiffDeg(180.0f, 0.0f),  180.0f);
+}
+
 int main(void)
 {
     test_parse();
@@ -113,7 +146,10 @@ int main(void)
     test_pack_group0();
     test_pack_group1();
     test_group_filter();
+    test_angle_to_deg();
+    test_angle_diff();
 
     printf("\n==== %d/%d passed ====\n", g_total - g_fail, g_total);
     return (g_fail == 0) ? 0 : 1;
 }
+

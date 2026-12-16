@@ -124,3 +124,47 @@
 - 结果：使数据发送有基本判断 对于不符合条件的数据可以先识别在判断是否发送 uart5在VOFA窗口能够正常接收到遥控器数据的原始值和解析后的数值
 - 理解：数据在局部和全局皆可设置接口 可以先在局部判断合法性再传递到全局接口保存 不污染数据
 - 纠错：uart5停止位必须为1
+## 2026-12-07 遥控上板与主机单测（ch6.2）
+- 方式：UART5 中断接收 18 字节 → remote_rxQueue(8×18) → RemoteTask 解码 → g_remote 快照（taskENTER_CRITICAL）
+- 配置：UART5 100000 8E1、NVIC 优先级 5；HAL_UART_ErrorCallback 里重挂 HAL_UART_Receive_IT；Remote_Decode 校验通道范围与拨杆
+- 现象：开中断前 RAW 一行打印出 A5 A5 A5 A5 —— 那是局部变量未初始化时的 FreeRTOS 栈填充值
+- 结果：18 字节帧正常进来；ch0..ch3 / sw / online 随操作变化；关遥控 200ms 内 online=0
+- 证据：串口 RAW 行 + 解析行；VOFA 观察
+- 教训1：手册写 UART5 停止位 2，实测必须 1（手册会错，以实测为准）
+- 教训2：HAL 遇到帧/校验错误会停止 IT 接收，必须实现 ErrorCallback 并重新挂起
+- 教训3：ISR 只入队，解析和超时判断都在任务里；共享快照用临界区整体拷贝
+- 欠账：队列满策略；速度环阶跃验证
+
+## 2026-12-13 遥测任务与状态机接入（ch6.5）
+- 方式：删除 Ch5 演示任务 Task2，把 Task1 改名为 TelemetryTask（5Hz、低优先级、栈 256）；PIDTask 接入 app_control：Remote_GetData → App_CmdFromRemote → 填 app_fb_t → APP_Control_Step → PID → SetCurrent
+- 配置：g_remote / g_app_out 用临界区快照；遥测 5Hz 输出一行
+- 结果：控制任务里不再打印；遥测行显示 st/tg/rpm/cmd/fault/rc/ch2；app_control 主机测试 25 条通过
+- 教训1：控制与遥测分离——控制任务只算不打印
+- 教训2：状态机入口唯一（Step），先写安全默认输出，再按状态填
+- 欠账：LED 状态灯语；位置模式
+
+## 2026-12-14 文档与注释整理
+- 方式：写 README 初稿与 docs/INTERVIEW_QA.md；项目注释统一中文；IMU 换算宏从 bsp_can.h 移到 bsp_imu.h；自写练习目录移出仓库并加入 .gitignore
+- 结果：构建通过；当时 94 条主机测试全过
+- 教训1：CubeMX 每次 Generate 都可能重置参数，队列条目大小等关键项要放 USER CODE 自建
+- 教训2：测试脚本要真正传播失败（后面发现 build_test.bat 测试失败仍报 ALL PASSED）
+- 理解：框架文档、模块职责表与接口约定和代码同样重要
+
+## 2026-12-15 模式/急停/软限位与状态机单测
+- 方式：s2 拨杆 1=速度 2=位置 3=急停；app_control 增加 APP_MODE_SPEED/POSITION/ESTOP、APP_FAULT_ESTOP 位、软限位 ±80°、无扰切换（进入 RUN 或切位置时 target_angle=当前角度）；app_cmd 做 s2 映射
+- 结果：状态机测试 25 → 51 条；五套主机测试合计 130 条全过；固件编译通过
+- 教训1：状态迁移完成后才输出状态，否则 out.state 是旧值
+- 教训2：无扰捕获只能发生在“刚进入 RUN 或刚切模式”的一拍，每拍都覆盖会导致位置模式不动
+- 教训3：急停既要进 FAULT 又要写 fault_reason 位；FAULT 锁存，必须 s1 重新上升沿才恢复
+- 教训4：枚举类型不要混用（ac->mode 与 APP_RUN 比较）；mode_change 用 ac->mode != cmd->mode
+- 教训5：build_test.bat 的 set FAILED=1 后多一个空格，比较永远失败，测试失败也会报 ALL PASSED；已修
+
+## 2026-12-16 角度换算与位置外环（ch6.5 pos）
+- 方式：GM6020_AngleToDeg（0~8191 → 0~360°）+ GM6020_AngleDiffDeg（卷绕取最短路径 ±180°）；PIDTask 改成串级：pid_position（角度 → 目标 rpm）→ pid_speed（rpm → 电流），位置误差用 pid_update(&pid_position, err, 0.0f, dt)
+- 配置：pid_position 初始 kp=3 ki=0，输出限幅 ±100rpm；速度模式每拍 reset 位置环；非 RUN 两个 PID 都 reset
+- 结果：GM6020 测试 24 → 34 条；总 130 条通过；固件编译通过（FLASH 86024 B）
+- 教训1：单圈绝对值角度在 0/8191 处卷绕，不能直接 target-actual，要归一化到 -180~180 取最短路径
+- 教训2：fb.angle_deg 之前没赋值，是栈垃圾值；上板前补 GM6020_AngleToDeg
+- 教训3：串级中速度环的目标要来自位置环输出，否则位置环白算
+- 教训4：printf 格式串占位符数量要和参数一致，否则后续参数全部错位（遥测曾少传一个角度）
+- 欠账：上板验证角度方向与参数、LED 状态灯语、位置阶跃曲线

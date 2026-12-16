@@ -247,8 +247,8 @@ int main(void)
   remote_rxQueueHandle = osMessageQueueNew (8, 18, &remote_rxQueue_attributes);
 
   /* USER CODE BEGIN RTOS_QUEUES */
-  /* CAN 队列在这里创建(不由 CubeMX 生成), 条目大小正好是 sizeof(CAN_RX_t);
-   * 以前被重置成 2 字节, 每帧都会被截断。 */
+  //CAN 队列在这里创建 条目大小是 sizeof(CAN_RX_t);
+
   can_rxQueueHandle = osMessageQueueNew(16, sizeof(CAN_RX_t), NULL);
 
   /* 队列存在后才启动 CAN, 否则早期帧会丢, 且 RX FIFO 可能被填满后再也不触发中断 */
@@ -757,10 +757,10 @@ void StartTelemetryTask(void *argument)
     taskENTER_CRITICAL();
     snap = g_app_out;
     taskEXIT_CRITICAL();
-    bsp_uart_printf("st=%d tg=%.0f rpm=%d cmd=%d fault=0x%lX rc=%d ch2=%d\r\n",
-                    (int)snap.state, snap.target_rpm,
+    bsp_uart_printf("state=%d target_rpm=%.0f target_angle=%.1f rpm=%d target_current=%d fault=0x%lX remote_control=%d mode=%d\r\n",
+                    (int)snap.state, snap.target_rpm,snap.target_angle,
                     (int)motor1.feedback.speed, (int)motor1.target_current,
-                    (unsigned long)snap.fault_reason, rc_ok ? 1 : 0, rc.ch[2]);
+                    (unsigned long)snap.fault_reason, rc_ok ? 1 : 0,(int)snap.mode);
     tick+=200U;
     osDelayUntil(tick);
   }
@@ -835,56 +835,64 @@ void StartIMUTask(void *argument)
 void StartPIDTask(void *argument)
 {
   /* USER CODE BEGIN StartPIDTask */
-  static pid_ctrl_t pid;
+  static pid_ctrl_t pid_speed;//速度环实例
+  static pid_ctrl_t pid_position;//位置环实例
   static app_control_t g_ac;
-  static bool inited=false;
-
-  if (!inited) {
-      APP_Control_Init(&g_ac);
-      pid_init(&pid, 3.0f, 0.4f, 0.0f, -2000.0f, 2000.0f, -2000.0f, 2000.0f);
-      inited = true;
-  }
+  APP_Control_Init(&g_ac);
+//两种模式下的初始化
+  pid_init(&pid_position,3.0f,0.0f,0.0f,-100.0f,100.0f,-20.0f,20.0f);
+  pid_init(&pid_speed, 3.0f, 0.4f, 0.0f, -2000.0f, 2000.0f, -2000.0f, 2000.0f);
 
   uint32_t tick = osKernelGetTickCount();
   uint32_t last_tick = 0;
-  tick = (tick / 10U + 1U) * 10U;          /* 100Hz */
+  tick = (tick / 10U + 1U) * 10U; //100Hz
 
   for (;;)
   {
-    /* 实测周期 */
+    //实测周期
     uint32_t now = osKernelGetTickCount();
     float dt = (last_tick == 0) ? 0.01f : (now - last_tick) / 1000.0f;
     last_tick = now;
     if (dt < PID_DT_MIN_S) dt = PID_DT_MIN_S;
     if (dt > PID_DT_MAX_S) dt = PID_DT_MAX_S;
 
-    /* 遥控 -> 统一指令(适配层隔离 DBUS) */
     Remote_t rc;
     bool rc_ok = Remote_GetData(&rc);
     app_cmd_t cmd;
     App_CmdFromRemote(rc_ok ? &rc : NULL, &cmd);
 
-    /* 反馈 */
+    //反馈
     app_fb_t fb;
-    fb.rpm          = (float)motor1.feedback.speed;
+    fb.rpm = (float)motor1.feedback.speed;
+    fb.angle_deg=GM6020_AngleToDeg(motor1.feedback.angle);
     fb.motor_online = (HAL_GetTick() - g_last_rx_tick) < 100U;
     fb.over_temp    = motor1.feedback.temperature > 60U;
 
-    /* 状态机 */
+    //状态机
     app_out_t out;
     APP_Control_Step(&g_ac, &cmd, &fb, dt, &out);
     taskENTER_CRITICAL();
     g_app_out = out;
     taskEXIT_CRITICAL();
 
-    /* 输出 */
+    //输出
     if (out.pid_enable) {
-        float u = pid_update(&pid, out.target_rpm, fb.rpm, dt);
-        GM6020_SetCurrent(&motor1, (int16_t)u);
+        float target_speed = out.target_rpm;
+          if (out.mode==APP_MODE_POSITION) {
+          float err=GM6020_AngleDiffDeg(out.target_angle,fb.angle_deg);
+          target_speed=pid_update(&pid_position,err,0.0f,dt);
+              }else if (out.mode==APP_MODE_SPEED) {
+            target_speed=out.target_rpm;
+             pid_reset(&pid_position);
+            }
+            float u = pid_update(&pid_speed, target_speed, fb.rpm, dt);
+            GM6020_SetCurrent(&motor1, (int16_t)u);
     } else {
-        GM6020_SetCurrent(&motor1, 0);
-        pid_reset(&pid);
+      GM6020_SetCurrent(&motor1, 0);
+      pid_reset(&pid_position);
+      pid_reset(&pid_speed);
     }
+
     tick += 10U;
     osDelayUntil(tick);
   }
