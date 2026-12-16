@@ -52,6 +52,21 @@
 - 外环用 PI（重力/摩擦静差）——空载可先 P
 - 切换模式：`target_angle = 当前角度`
 
+### 角度卷绕处理
+
+- GM6020 的 angle 是**单圈绝对值** 0~8191，0 与 8191 物理上相邻（359.96° 再转一点就是 0°）
+- 位置误差**不能**直接 `target - actual`：在零点附近会出现 ±360° 的跳变（如当前 350°、目标 10°，直接相减是 -340°，但实际只差 +20°）
+- 做法：`GM6020_AngleDiffDeg(target, actual)` 把误差归一化到 ±180° 以内，取最短路径：
+
+```
+err = target - actual;
+if (err >  180) err -= 360;
+if (err < -180) err += 360;
+```
+
+- 位置 PID 的输入用归一化后的 err：`pid_update(&pid_position, err, 0.0f, dt)`（把 err 当 target、feedback=0 复用 PID 组件）
+- 上板需确认 **angle 增大方向与正 rpm 一致**，不一致时对 err 取负
+
 ## 5. 状态/模式
 
 - 现有 `app_control` 状态：INIT / IDLE / RUN / FAULT
