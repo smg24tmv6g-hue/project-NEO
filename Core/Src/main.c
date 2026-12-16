@@ -778,14 +778,34 @@ void StartLEDTask(void *argument)
 {
   /* USER CODE BEGIN StartLEDTask */
   /* Infinite loop */
+
   uint32_t tick=osKernelGetTickCount();
-  tick=(tick/500U+1U)*500U;
+  uint32_t cnt=0;
+  tick=(tick/100U+1U)*100U;
   for(;;)
   {
-    bsp_led_set(0,0,255);
-    osDelayUntil(tick+250U);
-    bsp_led_set(0,122,123);
-    tick+=500U;
+    app_out_t snap;
+    taskENTER_CRITICAL();
+    snap = g_app_out;
+    taskEXIT_CRITICAL();
+    uint32_t r=0,g=0,b=0;
+    switch (snap.state) {
+           case APP_IDLE:if ((cnt%5U)<3U) {
+        r=230;g=116;
+      }break;
+           case APP_RUN:if (snap.mode==APP_MODE_SPEED) {
+          g=255;b=255;
+        }else {
+          b=255;
+        }break;
+           case APP_FAULT:if((cnt%2U)==0U) {
+        r=255;
+      }break;
+           case APP_INIT:default:break;
+    }
+    bsp_led_set(r,g,b);
+    cnt++;
+    tick+=100U;
     osDelayUntil(tick);
   }
   /* USER CODE END StartLEDTask */
