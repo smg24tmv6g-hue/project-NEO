@@ -18,7 +18,7 @@ void pid_init(pid_ctrl_t *p, float kp, float ki, float kd,float out_min, float o
         p->integral=0.0f;
         p->last_error= 0.0f;
         p->out= 0.0f;//清空历史计算
-        p->inited= 1;
+        p->inited= 1;//初始化完成
 }
 void pid_reset(pid_ctrl_t *p) {
         if (p==NULL) return;
