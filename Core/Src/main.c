@@ -220,7 +220,6 @@ int main(void)
   int imu_ret = bsp_imu_init();
   if (imu_ret == 0) imu_ret = bsp_imu_config();
   printf("imu ret=%d\r\n", imu_ret);
-
   GM6020_Init(&motor1, 1);
 
   /* CAN 稍后启动(等 can_rxQueueHandle 创建, 见 RTOS_QUEUES) */
@@ -757,8 +756,8 @@ void StartTelemetryTask(void *argument)
     taskENTER_CRITICAL();
     snap = g_app_out;
     taskEXIT_CRITICAL();
-    bsp_uart_printf("state=%d target_rpm=%.0f target_angle=%.1f rpm=%d target_current=%d fault=0x%lX remote_control=%d mode=%d\r\n",
-                    (int)snap.state, snap.target_rpm,snap.target_angle,
+    bsp_uart_printf("state=%d target_rpm=%.0f target_angle=%.1f actual_angle=%.1f rpm=%d target_current=%d fault=0x%lX remote_control=%d mode=%d\r\n",
+                    (int)snap.state, snap.target_rpm,snap.target_angle,GM6020_AngleToDeg(motor1.feedback.angle),
                     (int)motor1.feedback.speed, (int)motor1.target_current,
                     (unsigned long)snap.fault_reason, rc_ok ? 1 : 0,(int)snap.mode);
     tick+=200U;
