@@ -18,13 +18,14 @@ RTOS：FreeRTOS（CMSIS-RTOS2 接口，tick 1 kHz，heap 32 KB）
 | 功能 | 说明 |
 |---|---|
 | DBUS 遥控接收 | DR16 → UART5（100000 8E1，板载反相器），18 字节帧 → 队列 → 解包 → 合法性校验 |
-| 遥控控制 | s1 拨杆使能（上升沿），左摇杆纵向映射目标转速（±200 rpm） |
+| 遥控控制 | s1 拨杆使能（上升沿）；s2 模式：速度 / 位置 / 急停；左摇杆纵向映射目标 |
 | 速度闭环 | 位置式 PID（100 Hz，实测 dt，输出/积分限幅 + 条件积分抗饱和） |
+| 位置闭环 | 串级：位置外环（角度误差 → 目标 rpm，±180° 卷绕、±100 rpm 限幅）→ 速度内环 → 电流；软限位 ±80°、无扰切换 |
 | GM6020 驱动 | 电流模式，控制帧 `0x1FE`，反馈帧 `0x205`，对象化 + 多电机组帧 |
-| 失联保护 | 遥控 200 ms 无有效帧、电机反馈 100 ms 无帧、过温 → 零电流 + 撤使能 |
+| 失联保护 | 遥控 200 ms 无有效帧、电机反馈 100 ms 无帧、过温、急停 → 零电流 + 撤使能 |
 | 姿态解算 | BMI088（SPI2）→ Mahony（200 Hz）→ roll/pitch/yaw |
 | 状态指示 | WS2812（SPI6 编码）按 `app_out.state` 映射：IDLE 琥珀慢闪 / RUN 速度 青 / RUN 位置 蓝 / FAULT 红快闪 |
-| 遥测 | 独立低优先级任务 5 Hz 输出 `st/tg/rpm/cmd/fault/rc/ch2` |
+| 遥测 | 独立低优先级任务 5 Hz 输出 state/mode/target_rpm/target_angle/actual_angle/rpm/current/fault/rc |
 
 ---
 
@@ -215,28 +216,36 @@ USART1 → bsp_uart_printf("st=%d tg=%.0f rpm=%d cmd=%d fault=0x%lX rc=%d ch2=%d
 
 ## 6. 状态机（6.5 安全策略）
 
-状态：`APP_INIT → APP_IDLE → APP_RUN / APP_FAULT`
+状态：`APP_INIT → APP_IDLE → APP_RUN / APP_FAULT`；运行模式：`SPEED / POSITION / ESTOP`
 
 | 当前 | 条件 | 下一状态 | 输出 |
 |---|---|---|---|
 | INIT | 第一拍 | IDLE | 零输出 |
-| IDLE | `enable` 上升沿 且 无故障 | RUN | 开始闭环 |
+| IDLE | `enable` 上升沿 且 无故障 | RUN | 开始闭环（按当前 s2 模式） |
 | IDLE | `enable` 已为高（上电就在使能位） | IDLE | 不启动 |
-| RUN | 遥控失联 / 电机反馈丢失 / 过温 | FAULT | 零输出 |
+| RUN | 遥控失联 / 电机反馈丢失 / 过温 / **s2=急停** | FAULT | 零输出 |
 | RUN | `enable` 回到 0 | IDLE | 零输出 |
 | FAULT | 故障消失 **且** `enable` 重新出现上升沿 | RUN | 重新闭环 |
 
 - **上升沿检测**：`cmd->enable && !ac->enable_prev`，`enable_prev` 在每拍末尾更新；
 - **FAULT 锁存**：故障消失不自动恢复，必须"先松再按"；
 - **输出安全**：`app_out_t` 先写零（target=0、pid_enable=false），只有 RUN 分支才改写；
-- **故障原因**：`fault_reason` 位标志（`0x1` 遥控失联、`0x2` 电机反馈丢失、`0x4` 过温）可叠加。
+- **故障原因**：`fault_reason` 位标志（`0x1` 遥控失联、`0x2` 电机反馈丢失、`0x4` 过温、`0x8` 急停）可叠加；
+- **模式**：`app_cmd` 把 s2 映射为 `app_cmd_t.mode`；`mode` 只在 RUN 时生效（IDLE/FAULT 保持上一次值）；
+- **无扰切换**：进入 RUN 或从速度切到位置时，先将 `target_angle = 当前角度`（并钳制），之后才跟随摇杆；
+- **软限位**：位置模式目标角度钳制 ±80°；
+- **卷绕**：位置误差用 `GM6020_AngleDiffDeg` 归一化到 ±180°，取最短路径。
 
-故障原因对应遥测示例：
+> ⚠️ 拨杆**物理位置与数值**（上/中/下 ↔ 1/2/3）的对应关系需在遥控器上实测确认：
+> 代码宏 `APP_RC_ENABLE_SW` 与 `app_cmd.c` 的 mode 映射都要按实测结果核对。
+
+遥测示例：
 
 ```
-st=3 tg=0 rpm=0 cmd=0 fault=0x3 rc=0 ch2=1024
-       │   FAULT   遥控+电机同时失联（位 0 和位 1）
+state=2 target_rpm=100 target_angle=0.0 actual_angle=152.4 rpm=98 target_current=214 fault=0x0 remote_control=1 mode=0
 ```
+
+`state`：0/1/2/3 = INIT/IDLE/RUN/FAULT；`mode`：0/1 = SPEED/POSITION；`fault=0x8` 表示 s2 急停。
 
 ---
 
@@ -292,13 +301,16 @@ build_test.bat
 
 ### 板上验证步骤（6.5）
 
-1. s1 不在使能位，推摇杆 → 电机不动（防误启动）；
-2. s1 拨下 → 推 `ch2` → 电机跟随，遥测 `st=2`；
-3. 关遥控器 → 200 ms 内 `st=3 fault=0x1 cmd=0`；
-4. 重开遥控器 → 仍 `st=3`；s1 回中再拨下 → 回到 `st=2`；
-5. 拔 CAN → `fault=0x2`，输出归零。
+1. **上电时 s1 先不在使能位**（上升沿规则），看到 `state=1`（IDLE 橙灯）；
+2. 手转电机轴，确认 `actual_angle` 变化；记下方向；
+3. s2=速度（按实测档位），s1 拨下 → `state=2 mode=0`；推左摇杆上下 → `rpm` 跟随；
+4. s2=位置，s1 回中再拨下 → `state=2 mode=1`（蓝灯）；切模式那一拍 `target_angle=当前角度`（无扰）；
+5. 推左摇杆上下小角度（±10°）→ `actual_angle` 向 `target_angle` 靠近；若发散，检查角度方向符号；
+6. s2=急停 → `state=3 fault=0x8`、`target_current=0`、红灯闪；恢复需 s1 先松再拨；
+7. 关遥控器 → 200 ms 内 `state=3 fault=0x1`、`remote_control=0`；
+8. 拔 CAN → 电机反馈超时 `fault=0x2`，输出归零。
 
-> 板上测试记录见 `TEST_LOG.md`。
+> 板上测试记录见 `TEST_LOG.md`。遥测 `mode` 只在 RUN 时更新，IDLE/FAULT 下拨 s2 不会改变它。
 
 ---
 
@@ -310,6 +322,8 @@ build_test.bat
 | 遥控 DBUS 接收与解包 | 通过（UART5 实测 8E1；手册写 8E2） |
 | 姿态解算 | 静态水平 roll/pitch < 1°；倾角跟随正常；yaw 无磁力计会漂 |
 | PID 开环标定 | 电流码 600 → 约 330 rpm（K≈0.55 rpm/code） |
+| 速度/位置模式状态机 | 主机测试 51 条通过（含急停锁存、无扰切换、±80° 限幅） |
+| 位置模式板上验证 | **待做**（需电机；角度方向、外环参数待实测） |
 | 主机单测 | 130/130 通过 |
 
 （其余实测数据以 `TEST_LOG.md` 为准，本节随测试更新。）
@@ -318,8 +332,10 @@ build_test.bat
 
 ## 10. 已知限制与后续计划
 
+- **位置模式板上验证**：串级位置环已实现并通过主机测试，但角度方向、外环参数（kp_pos=3，ki=0）尚未在真机整定。
+- **拨杆档位映射待确认**：DR16 的 S1/S2 数值 1/2/3 与物理上/中/下的对应关系需实测；代码中 `APP_RC_ENABLE_SW` 和 mode 映射按当前约定（s1 下位=3 使能，s2 1=速度 2=位置 3=急停）编写，需按实测核对。
 - **指令源抽象**：`app_cmd` 目前只有遥控适配；后续可加串口/上位机适配，或升级为 `cmd_source_t` 接口。
-- **PID 真机整定**：数据已有一组初值（kp=3, ki=0.4），阶跃指标仍在补测。
+- **PID 真机整定**：数据已有一组初值（kp=3, ki=0.4），位置环 kp_pos=3 也有待整定。
 - **看门狗/参数保存**：尚未接入 IWDG、未做参数掉电保存。
 - **CAN 多电机**：`PackFrame` 支持同组 4 台，当前主循环只挂了一台；加电机只需扩充 `motors[]`。
 
