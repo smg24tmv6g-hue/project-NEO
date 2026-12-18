@@ -31,7 +31,7 @@ void APP_Control_Step(app_control_t *ac, const app_cmd_t *cmd,
     app_state_t prev_state=ac->state;
     //状态迁移
     switch (ac->state) {
-        case APP_INIT:  ac->state = APP_IDLE; break;
+        case APP_INIT:  ac->state = APP_IDLE; break;//初始化完成状态
         case APP_IDLE:  if (fault) { ac->state = APP_FAULT; }
         else if (cmd->enable && !ac->enable_prev) {
             ac->state = APP_RUN;// 上升沿才启动
@@ -41,7 +41,7 @@ void APP_Control_Step(app_control_t *ac, const app_cmd_t *cmd,
         else if (!cmd->enable) ac->state = APP_IDLE;
             break;
         case APP_FAULT: if (cmd->enable && !ac->enable_prev && !fault) {
-            ac->state = APP_RUN;// 必须先松再按
+            ac->state = APP_RUN;// 必须先松再按 创造一个上升沿
         }
             break;
     }

@@ -23,8 +23,8 @@ int bsp_can_init(void)
 
 int bsp_can_send(uint32_t id, const uint8_t *data, uint8_t len)
 {
-    if (data == NULL || len > 8) return -1;
-    FDCAN_TxHeaderTypeDef h = {0};
+    if (data == NULL || len>8) return -1;
+    FDCAN_TxHeaderTypeDef h={0};
     h.Identifier = id;
     h.IdType = FDCAN_STANDARD_ID;
     h.TxFrameType = FDCAN_DATA_FRAME;
@@ -56,7 +56,7 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hcan, uint32_t RxFifo0ITs)
     uint8_t d[8];
     uint32_t guard = 0;
 
-    while (guard++ < 8U)
+    while (guard++< 8U)
     {
         if (HAL_FDCAN_GetRxMessage(hcan, FDCAN_RX_FIFO0, &rh, d) != HAL_OK) {
             g_can_rx_fail++;
@@ -73,7 +73,7 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hcan, uint32_t RxFifo0ITs)
                 g_can_rx_drop++;
             }
         } else {
-            g_can_rx_drop++;              /* 队列还没创建: 丢弃, 但仍要把 FIFO 排空 */
+            g_can_rx_drop++;//队列没创建的时候排空 清空FIFO
         }
     }
 }

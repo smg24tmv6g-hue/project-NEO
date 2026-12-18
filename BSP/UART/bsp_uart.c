@@ -19,6 +19,7 @@ extern osMessageQueueId_t remote_rxQueueHandle;
 static osMutexId_t uart_mutex=NULL;
 static uint8_t uart5_buf[REMOTE_FRAME_LEN];
 
+
 typedef struct {
     uint8_t rx_byte;
     volatile uint16_t rx_head;
@@ -63,11 +64,11 @@ int __io_putchar(int ch) {
 }
 
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
-    if (huart->Instance == USART1) {
-        uint16_t next=(uint16_t)((uart1_data.rx_head+1)&BSP_UART_RX_SIZE_MASK);
-        if (next!=uart1_data.rx_tail) {
+    if (huart->Instance == USART1) {//确认串口号
+        uint16_t next_head=(uint16_t)((uart1_data.rx_head+1)&BSP_UART_RX_SIZE_MASK);
+        if (next_head!=uart1_data.rx_tail) {
             uart1_data.rx_buf[uart1_data.rx_head]=uart1_data.rx_byte;
-            uart1_data.rx_head=next;
+            uart1_data.rx_head=next_head;
         }
         HAL_UART_Receive_IT(BSP_UART_HANDLE, &uart1_data.rx_byte, 1);
     }
