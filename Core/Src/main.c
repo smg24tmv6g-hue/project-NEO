@@ -253,8 +253,8 @@ int main(void)
   /* 队列存在后才启动 CAN, 否则早期帧会丢, 且 RX FIFO 可能被填满后再也不触发中断 */
   {
     int can_ret = bsp_can_init();
-    bsp_uart_printf("can init ret=%d state=%u err=0x%08lX\r\n",
-                    can_ret, (unsigned)hfdcan1.State, (unsigned long)hfdcan1.ErrorCode);
+    // bsp_uart_printf("can init ret=%d state=%u err=0x%08lX\r\n",
+    //                 can_ret, (unsigned)hfdcan1.State, (unsigned long)hfdcan1.ErrorCode);
   }
 
   /* 遥控队列已创建, 可以启动 UART5 接收 */
@@ -836,7 +836,7 @@ void StartIMUTask(void *argument)
     }
     if (HAL_GetTick()-print_tick>=1000U) {
       print_tick=HAL_GetTick();
-      bsp_uart_printf("IMU mg=%0.f %.0f %.0f | dsp=%.1f %.1f %.1f\r\n",amg[0],amg[1],amg[2],gdps[0],gdps[1],gdps[2]);
+      // bsp_uart_printf("IMU mg= %.1f %.1f %.1f | dsp= %.1f %.1f %.1f %.1f\r\n ",amg[0],amg[1],amg[2],gdps[0],gdps[1],gdps[2]);
     }
     tick+=100U;
     osDelayUntil(tick);
@@ -947,10 +947,10 @@ void CANTxStartTask(void *argument)
     hfdcan1.ErrorCode = HAL_FDCAN_ERROR_NONE;
     if (HAL_GetTick()-print_tick >=1000U) {
       print_tick = HAL_GetTick();
-      bsp_uart_printf("TX ok=%lu bad=%lu psr=0x%08lX ecr=0x%08lX\r\n",
-                      (unsigned long)ok, (unsigned long)bad,
-                      (unsigned long)hfdcan1.Instance->PSR,
-                      (unsigned long)hfdcan1.Instance->ECR);
+      // bsp_uart_printf("TX ok=%lu bad=%lu psr=0x%08lX ecr=0x%08lX\r\n",
+      //                 (unsigned long)ok, (unsigned long)bad,
+      //                 (unsigned long)hfdcan1.Instance->PSR,
+      //                 (unsigned long)hfdcan1.Instance->ECR);
     }
     tick+=1U;
     osDelayUntil(tick);
@@ -992,14 +992,14 @@ void CANRxStartTask(void *argument)
     } else {
       /* 1s 没收到帧 -> 打印总线状态和 ISR 计数, 定位断在哪 */
       extern volatile uint32_t g_can_isr_cnt, g_can_rx_ok, g_can_rx_drop, g_can_rx_fail;
-      bsp_uart_printf("CAN idle: err=0x%08lX psr=0x%08lX ecr=0x%08lX isr=%lu ok=%lu drop=%lu fail=%lu\r\n",
-                      (unsigned long)hfdcan1.ErrorCode,
-                      (unsigned long)hfdcan1.Instance->PSR,
-                      (unsigned long)hfdcan1.Instance->ECR,
-                      (unsigned long)g_can_isr_cnt,
-                      (unsigned long)g_can_rx_ok,
-                      (unsigned long)g_can_rx_drop,
-                      (unsigned long)g_can_rx_fail);
+    //   bsp_uart_printf("CAN idle: err=0x%08lX psr=0x%08lX ecr=0x%08lX isr=%lu ok=%lu drop=%lu fail=%lu\r\n",
+    //                   (unsigned long)hfdcan1.ErrorCode,
+    //                   (unsigned long)hfdcan1.Instance->PSR,
+    //                   (unsigned long)hfdcan1.Instance->ECR,
+    //                   (unsigned long)g_can_isr_cnt,
+    //                   (unsigned long)g_can_rx_ok,
+    //                   (unsigned long)g_can_rx_drop,
+    //                   (unsigned long)g_can_rx_fail);
     }
   }
   /* USER CODE END CANRxStartTask */
