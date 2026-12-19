@@ -70,7 +70,7 @@ UART_HandleTypeDef huart1;
 osThreadId_t TelemetryTaskHandle;
 const osThreadAttr_t TelemetryTask_attributes = {
   .name = "TelemetryTask",
-  .stack_size = 256 * 4,
+  .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityLow,
 };
 /* Definitions for LEDTask */
@@ -79,13 +79,6 @@ const osThreadAttr_t LEDTask_attributes = {
   .name = "LEDTask",
   .stack_size = 256 * 4,
   .priority = (osPriority_t) osPriorityNormal,
-};
-/* Definitions for IMUTask */
-osThreadId_t IMUTaskHandle;
-const osThreadAttr_t IMUTask_attributes = {
-  .name = "IMUTask",
-  .stack_size = 512 * 4,
-  .priority = (osPriority_t) osPriorityAboveNormal,
 };
 /* Definitions for PIDTask */
 osThreadId_t PIDTaskHandle;
@@ -143,7 +136,6 @@ static void MX_FDCAN1_Init(void);
 static void MX_UART5_Init(void);
 void StartTelemetryTask(void *argument);
 void StartLEDTask(void *argument);
-void StartIMUTask(void *argument);
 void StartPIDTask(void *argument);
 void CANTxStartTask(void *argument);
 void CANRxStartTask(void *argument);
@@ -156,7 +148,7 @@ void RemoteStartTask(void *argument);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-volatile uint32_t flag=0;
+volatile uint32_t flag;
 volatile uint32_t g_last_rx_tick=0;
 GM6020_t motor1;
 Remote_t g_remote;//全局接口
@@ -253,8 +245,10 @@ int main(void)
   /* 队列存在后才启动 CAN, 否则早期帧会丢, 且 RX FIFO 可能被填满后再也不触发中断 */
   {
     int can_ret = bsp_can_init();
-    // bsp_uart_printf("can init ret=%d state=%u err=0x%08lX\r\n",
-    //                 can_ret, (unsigned)hfdcan1.State, (unsigned long)hfdcan1.ErrorCode);
+    if (can_ret != 0) {
+      bsp_uart_printf("CAN init failed ret=%d err=0x%08lX\r\n",
+                      can_ret, (unsigned long)hfdcan1.ErrorCode);
+    }
   }
 
   /* 遥控队列已创建, 可以启动 UART5 接收 */
@@ -267,9 +261,6 @@ int main(void)
 
   /* creation of LEDTask */
   LEDTaskHandle = osThreadNew(StartLEDTask, NULL, &LEDTask_attributes);
-
-  /* creation of IMUTask */
-  IMUTaskHandle = osThreadNew(StartIMUTask, NULL, &IMUTask_attributes);
 
   /* creation of PIDTask */
   PIDTaskHandle = osThreadNew(StartPIDTask, NULL, &PIDTask_attributes);
@@ -303,7 +294,6 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    /* 不会执行到这里: osKernelStart() 不返回 */
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -810,40 +800,6 @@ void StartLEDTask(void *argument)
   /* USER CODE END StartLEDTask */
 }
 
-/* USER CODE BEGIN Header_StartIMUTask */
-/**
-* @brief Function implementing the IMUTask thread.
-* @param argument: Not used
-* @retval None
-*/
-/* USER CODE END Header_StartIMUTask */
-void StartIMUTask(void *argument)
-{
-  /* USER CODE BEGIN StartIMUTask */
-  /* Infinite loop */
-  uint32_t tick=osKernelGetTickCount();
-  uint32_t print_tick=tick;
-  tick=(tick/100U+1U)*100U;
-  for(;;)
-  {
-    int16_t a[3],g[3];
-    static float amg[3],gdps[3];
-    if (bsp_imu_read_raw(a,g)==0) {
-      for (int i=0;i<3;i++) {
-        amg[i]=a[i]*1000.0f/5460.0f;
-        gdps[i]=g[i]/16.384f;
-      }
-    }
-    if (HAL_GetTick()-print_tick>=1000U) {
-      print_tick=HAL_GetTick();
-      // bsp_uart_printf("IMU mg= %.1f %.1f %.1f | dsp= %.1f %.1f %.1f %.1f\r\n ",amg[0],amg[1],amg[2],gdps[0],gdps[1],gdps[2]);
-    }
-    tick+=100U;
-    osDelayUntil(tick);
-  }
-  /* USER CODE END StartIMUTask */
-}
-
 /* USER CODE BEGIN Header_StartPIDTask */
 /**
 * @brief Function implementing the PIDTask thread.
@@ -928,8 +884,6 @@ void StartPIDTask(void *argument)
 void CANTxStartTask(void *argument)
 {
   /* USER CODE BEGIN CANTxStartTask */
-  uint32_t ok=0,bad=0;
-  uint32_t print_tick=HAL_GetTick();
   uint32_t tick=osKernelGetTickCount();
   const GM6020_t *motors[]={&motor1};//只控制我现在已经有的一个电机
   for (;;)
@@ -937,20 +891,7 @@ void CANTxStartTask(void *argument)
     uint32_t can_id;
     uint8_t d[8];//控制帧一帧8字节
     if (GM6020_PackFrame(motors,1,0,&can_id,d)) {//装帧成功再进行数据发送
-      int r=bsp_can_send(can_id,d,8);
-      if (r==0) {
-        ok++;
-      }else {
-        bad++;
-      }
-    }
-    hfdcan1.ErrorCode = HAL_FDCAN_ERROR_NONE;
-    if (HAL_GetTick()-print_tick >=1000U) {
-      print_tick = HAL_GetTick();
-      // bsp_uart_printf("TX ok=%lu bad=%lu psr=0x%08lX ecr=0x%08lX\r\n",
-      //                 (unsigned long)ok, (unsigned long)bad,
-      //                 (unsigned long)hfdcan1.Instance->PSR,
-      //                 (unsigned long)hfdcan1.Instance->ECR);
+      (void)bsp_can_send(can_id,d,8);
     }
     tick+=1U;
     osDelayUntil(tick);
@@ -982,24 +923,13 @@ void CANRxStartTask(void *argument)
         }
       }
 
-      /* 打印节流到 500ms: 1kHz 反馈会把串口刷爆 */
+      //500hz刷新一次 防止串口被大量挤占
       if (HAL_GetTick() - print_tick >= 500U) {
         print_tick = HAL_GetTick();
         bsp_uart_printf("GM6020 id=%u angle=%u rpm=%d cur=%d temp=%u\r\n",
                  motor1.id, motor1.feedback.angle, motor1.feedback.speed,
                  motor1.feedback.current, motor1.feedback.temperature);
       }
-    } else {
-      /* 1s 没收到帧 -> 打印总线状态和 ISR 计数, 定位断在哪 */
-      extern volatile uint32_t g_can_isr_cnt, g_can_rx_ok, g_can_rx_drop, g_can_rx_fail;
-    //   bsp_uart_printf("CAN idle: err=0x%08lX psr=0x%08lX ecr=0x%08lX isr=%lu ok=%lu drop=%lu fail=%lu\r\n",
-    //                   (unsigned long)hfdcan1.ErrorCode,
-    //                   (unsigned long)hfdcan1.Instance->PSR,
-    //                   (unsigned long)hfdcan1.Instance->ECR,
-    //                   (unsigned long)g_can_isr_cnt,
-    //                   (unsigned long)g_can_rx_ok,
-    //                   (unsigned long)g_can_rx_drop,
-    //                   (unsigned long)g_can_rx_fail);
     }
   }
   /* USER CODE END CANRxStartTask */
@@ -1021,7 +951,7 @@ void StartATTITUDETask(void *argument)
   uint32_t tick=osKernelGetTickCount();
   uint32_t last=tick,print_tick=tick;
 
-  tick=(tick/5U+1U)+5U;
+  tick=(tick/5U+1U)*5U;
   for(;;)
   {
     uint32_t now=osKernelGetTickCount();
@@ -1029,16 +959,16 @@ void StartATTITUDETask(void *argument)
     last=now;
     if (dt<0.001f) dt=0.001f;
     if (dt>0.05f) dt=0.05f;
-    int16_t a[3],g[3];
-    if (bsp_imu_read_raw(a, g) == 0)
+    float amg[3],gdps[3];
+    if (bsp_imu_read_scaled(amg, gdps) == 0)
     {
-      float ax = a[0]/ACC_LSB_PER_G;             /* g */
-      float ay = a[1]/ACC_LSB_PER_G;
-      float az = a[2]/ACC_LSB_PER_G;
+      float ax = amg[0]*0.001f;//mg转化为g
+      float ay = amg[1]*0.001f;
+      float az = amg[2]*0.001f;
 
-      float gx = g[0]/GYRO_LSB_PER_DPS * BSP_IMU_DEG_TO_RAD;   /* rad/s */
-      float gy = g[1]/GYRO_LSB_PER_DPS * BSP_IMU_DEG_TO_RAD;
-      float gz = g[2]/GYRO_LSB_PER_DPS * BSP_IMU_DEG_TO_RAD;
+      float gx = gdps[0] *BSP_IMU_DEG_TO_RAD;//degree_per_second转化为rad/s
+      float gy = gdps[1] *BSP_IMU_DEG_TO_RAD;
+      float gz = gdps[2] *BSP_IMU_DEG_TO_RAD;
 
       attitude_update(&attitude, gx, gy, gz, ax, ay, az, dt);
     }

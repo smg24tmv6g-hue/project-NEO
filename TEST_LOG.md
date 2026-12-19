@@ -180,3 +180,22 @@
 - 教训4：遥测 mode 只在 RUN 时更新，IDLE/FAULT 下拨 s2 不会改变它
 - 教训5：taskDISABLE_INTERRUPTS() 不能和 taskEXIT_CRITICAL() 配对（嵌套计数不匹配→configASSERT→关中断死循环）；临界区必须 taskENTER_CRITICAL()/taskEXIT_CRITICAL()
 - 欠账：S1/S2 物理档位与数值(1/2/3)的对应关系待实测；位置模式上板验证（角度方向/外环参数）待电机可用；调试打印已撤销
+
+
+# 2026-12-19 代码清理（消除编译警告）
+- 现状：注释掉调试打印后留下 7 条 unused 警告（can_ret / amg / gdps / 4 个 CAN 计数）
+- 处理1：can_ret 改为只在 bsp_can_init() 失败时打印，保留返回值判断
+- 处理2：删除 IMUTask（ATTITUDETask 已以 200Hz 读 IMU；同时消除两个任务无互斥并发读 SPI2 的隐患）；CubeMX 任务表与 .ioc 同步删除
+- 处理3：删除 CANTx 的 ok/bad 计数与注释打印、CANRx 的 idle 诊断、bsp_can.c 的 ISR 调试计数
+- 结果：7 个任务；构建 0 warning（FLASH 85464 B）；130 条主机测试通过
+- 教训1：调试打印是临时脚手架，定位后要连同计数/变量一起清理，不能只注释
+- 教训2：删任务要同步 CubeMX 任务表、.ioc、main.c、README（否则下次 Generate 又回来）
+- 补充（12-18 实测）：摇杆通道 ch0 右横 / ch1 右纵 / ch2 左横 / ch3 左纵；app_cmd 改为 速度=ch3、位置=ch2；之前把 ch2 当油门是错的
+
+
+# 2026-12-19 位置模式参考角（±80 相对偏移）
+- 问题：位置模式软限位按绝对角度 ±80°，板上当前角度 152.4° 时进入位置模式目标被钳成 80°，无扰失效
+- 改法：app_control_t 增加 angle_reference；进入位置模式(entered||mode_change)时设为当前角度；摇杆给的是偏移，clamp ±80 后 target_angle = angle_reference + offset
+- 测试：更新 test_mode_switch_bumpless / test_position_enter_run 的预期；新增 test_position_relative_ref / test_init_estop；AppControl 51→56 条，总 135 条
+- 同时修复：APP_INIT 改用 fault ? FAULT : IDLE（上电急停直接 FAULT）；else 分支补 out->target_angle 赋值
+- 结果：构建 0 warning；135/135 通过；文档同步（README / INTERVIEW_QA / PROJECT_POSITION）

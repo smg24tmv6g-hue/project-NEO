@@ -25,7 +25,7 @@ typedef struct {
     float target_rpm;//目标转速rpm
     bool enable;//使能请求
     bool alive;//指令源在线
-    float target_angle;//位置目标角度
+    float target_angle;//位置模式下的目标偏移 摇杆只给+-90°
     app_mode_t mode;
 }app_cmd_t;//指令层
 
@@ -44,7 +44,7 @@ typedef struct {
 typedef struct {
     app_state_t state;//当前状态
     float target_rpm;//速度模式pid的目标
-    float target_angle;//位置模式的目标
+    float target_angle;//位置模式下的绝对目标角度(参考角度+偏移角度)
     bool pid_enable;//pid使能 false使能失败
     uint32_t fault_reason;//故障原因位标志
     app_mode_t mode;//当前生效模式
@@ -55,6 +55,7 @@ typedef struct {
     bool enable_prev;//上一拍的使能请求(用于上升沿判断)
     float state_time;//当前状态持续时间(s)
     app_mode_t mode;//上一拍的模式
+    float angle_reference;//位置模式下的参考角度
 }app_control_t;
 void APP_Control_Init(app_control_t *ac);
 

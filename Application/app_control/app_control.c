@@ -10,6 +10,7 @@ void APP_Control_Init(app_control_t *ac)
     ac->enable_prev=false;
     ac->state_time=0;
     ac->mode=APP_MODE_SPEED;
+    ac->angle_reference=0.0f;
 }
 
 void APP_Control_Step(app_control_t *ac, const app_cmd_t *cmd,
@@ -31,7 +32,7 @@ void APP_Control_Step(app_control_t *ac, const app_cmd_t *cmd,
     app_state_t prev_state=ac->state;
     //状态迁移
     switch (ac->state) {
-        case APP_INIT:  ac->state = APP_IDLE; break;//初始化完成状态
+        case APP_INIT:  ac->state = fault ?APP_FAULT:APP_IDLE; break;//初始化完成状态 有fault_reason直接进入FAULT状态
         case APP_IDLE:  if (fault) { ac->state = APP_FAULT; }
         else if (cmd->enable && !ac->enable_prev) {
             ac->state = APP_RUN;// 上升沿才启动
@@ -54,13 +55,13 @@ void APP_Control_Step(app_control_t *ac, const app_cmd_t *cmd,
         out->pid_enable=true;
         if (ac->mode==APP_MODE_POSITION) {
             if (mode_change || entered) {
-                out->target_angle=fb->angle_deg;//speed进入position使用反馈角度 进行无扰转模式
-                if (out->target_angle<-80.0f) out->target_angle=-80.0f;
-                if (out->target_angle>80.0f) out->target_angle=80.0f;
+                ac->angle_reference=fb->angle_deg;//将反馈角度设置为当前的参考角度作为相对0°
+                out->target_angle=ac->angle_reference;//目标偏移为0° 无扰进入position
             }else {
-                out->target_angle=cmd->target_angle;
-                if (out->target_angle<-80.0f) out->target_angle=-80.0f;
-                if (out->target_angle>80.0f) out->target_angle=80.0f;//没有变化则用控制层 并进行角度限制
+                float off=cmd->target_angle;//控制摇杆给予偏移角度
+                if (off<-80.0f) off=-80.0f;
+                if (off>80.0f) off=80.0f;//没有变化则用控制层 软限位进行角度限制
+                out->target_angle=off+ac->angle_reference;
             }
         }else if (ac->mode==APP_MODE_SPEED) {
             out->target_rpm=cmd->target_rpm;

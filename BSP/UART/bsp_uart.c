@@ -104,7 +104,7 @@ int bsp_uart_read(uint8_t *buf, uint16_t rx_size) {
 
 int bsp_uart_printf(const char * format, ...) {
     if (format == NULL) return -1;
-    char buf[128];
+    char buf[256];
     va_list ap;
     va_start(ap, format);
     int n =vsnprintf(buf, sizeof(buf), format, ap);

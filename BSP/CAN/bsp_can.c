@@ -37,12 +37,6 @@ int bsp_can_send(uint32_t id, const uint8_t *data, uint8_t len)
     return (HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &h, (uint8_t *)data) == HAL_OK) ? 0 : -2;
 }
 
-//调试计数(ISR 里写, 任务里读, 所以加 volatile)
-volatile uint32_t g_can_isr_cnt = 0;
-volatile uint32_t g_can_rx_ok = 0;
-volatile uint32_t g_can_rx_drop = 0;
-volatile uint32_t g_can_rx_fail = 0;
-
 /* ISR: 只取帧、入队.
  * 不解析、不打印、不阻塞.
  * 重要: 必须把 RX FIFO 排空. 若留着帧, FIFO 满了之后 RF0N 不再置位,
@@ -50,7 +44,6 @@ volatile uint32_t g_can_rx_fail = 0;
 void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hcan, uint32_t RxFifo0ITs)
 {
     if (hcan->Instance != FDCAN1) return;
-    g_can_isr_cnt++;
 
     FDCAN_RxHeaderTypeDef rh;
     uint8_t d[8];
@@ -59,21 +52,14 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hcan, uint32_t RxFifo0ITs)
     while (guard++< 8U)
     {
         if (HAL_FDCAN_GetRxMessage(hcan, FDCAN_RX_FIFO0, &rh, d) != HAL_OK) {
-            g_can_rx_fail++;
             break;
         }
-        g_can_rx_ok++;
-
         if (can_rxQueueHandle != NULL) {
             CAN_RX_t f;
             f.id = rh.Identifier;
             f.data_len = (uint8_t)rh.DataLength;
             for (int i = 0; i < 8; i++) f.data[i] = d[i];
-            if (osMessageQueuePut(can_rxQueueHandle, &f, 0, 0) != osOK) {
-                g_can_rx_drop++;
-            }
-        } else {
-            g_can_rx_drop++;//队列没创建的时候排空 清空FIFO
+            (void)osMessageQueuePut(can_rxQueueHandle, &f, 0, 0);
         }
     }
 }
