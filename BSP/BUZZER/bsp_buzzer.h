@@ -4,7 +4,9 @@
 
 #ifndef PROJECTNEO_BSP_BUZZER_H
 #define PROJECTNEO_BSP_BUZZER_H
-void bsp_buzzer_beep(void);
+#include <stdint.h>
+
+void bsp_buzzer_beep(uint16_t frequency_hz,uint8_t duty_percent,uint16_t duration_ms);//duty_percent取值在0~100 用来调占空比
 void bsp_buzzer_stop(void);
 void bsp_buzzer_init(void);
 void bsp_buzzer_tick(void);
