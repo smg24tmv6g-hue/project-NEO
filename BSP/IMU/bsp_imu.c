@@ -113,9 +113,9 @@ int bsp_imu_read_raw(int16_t acc[3], int16_t gyro[3])
 {
     uint8_t b[6];
     if (acc_read_region(0x12, b, 6) != 0) return -1;      /* X_LSB..Z_MSB */
-    for (int i = 0; i < 3; i++) acc[i] = (int16_t)(((uint16_t)b[2*i+1] << 8) | b[2*i]);
+    for (int i=0; i<3; i++) acc[i] = (int16_t)(((uint16_t)b[2*i+1]<<8) | b[2*i]);
     if (gyro_read_region(0x02, b, 6) != 0) return -2;
-    for (int i = 0; i < 3; i++) gyro[i] = (int16_t)(((uint16_t)b[2*i+1] << 8) | b[2*i]);
+    for (int i=0; i<3; i++) gyro[i] = (int16_t)(((uint16_t)b[2*i+1]<<8) | b[2*i]);
     return 0;
 }
 
@@ -125,7 +125,7 @@ int bsp_imu_read_scaled(float acc_mg[3], float gyro_dps[3])
     if (bsp_imu_read_raw(a,g) != 0) {
         return -1;
     }
-    for (int i = 0; i < 3; i++) {
+    for (int i=0; i<3; i++) {
         acc_mg[i]=a[i]*1000.0f/ACC_LSB_PER_G;
         gyro_dps[i]=g[i]/GYRO_LSB_PER_DPS;
     }

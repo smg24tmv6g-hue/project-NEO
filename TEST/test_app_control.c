@@ -273,7 +273,7 @@ static void test_mode_switch_bumpless(void)
     check_int("switch: pid on",         out.pid_enable, true);
 
     step(&ac, &cmd, &fb, &out);
-    check_close("next: target=cmd",     out.target_angle, 50.0f);
+    check_close("next: target=ref+50",  out.target_angle, 62.5f);
 }
 
 /* 15) 位置目标限幅 +-80 */
@@ -312,7 +312,7 @@ static void test_position_enter_run(void)
     check_close("enter pos: target=angle", out.target_angle, 7.5f);
 
     step(&ac, &cmd, &fb, &out);
-    check_close("enter pos: next target=cmd", out.target_angle, 30.0f);
+    check_close("enter pos: next target=ref+30", out.target_angle, 37.5f);
 }
 
 /* 17) 速度模式输出 target_rpm */
@@ -360,6 +360,40 @@ static void test_fault_bits_combine(void)
               APP_FAULT_ESTOP | APP_FAULT_CMD_LOST);
 }
 
+/* 20) 位置模式: 参考角取当前角度, 偏移限幅 ±80 */
+static void test_position_relative_ref(void)
+{
+    app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
+    APP_Control_Init(&ac); set_ok(&cmd, &fb);
+    goto_run(&ac, &cmd, &fb, &out);          /* RUN(速度) */
+
+    fb.angle_deg = 152.4f;                    /* 当前角度在“绝对 ±80”之外 */
+    cmd.mode = APP_MODE_POSITION;
+    cmd.target_angle = 0.0f;
+    step(&ac, &cmd, &fb, &out);
+    check_close("ref: entry no jump", out.target_angle, 152.4f);
+
+    cmd.target_angle = 100.0f;                /* 偏移限到 +80 */
+    step(&ac, &cmd, &fb, &out);
+    check_close("ref: +100 -> +80", out.target_angle, 152.4f + 80.0f);
+
+    cmd.target_angle = -100.0f;
+    step(&ac, &cmd, &fb, &out);
+    check_close("ref: -100 -> -80", out.target_angle, 152.4f - 80.0f);
+}
+
+/* 21) 上电第一拍遇到急停 -> 直接 FAULT */
+static void test_init_estop(void)
+{
+    app_control_t ac; app_cmd_t cmd; app_fb_t fb; app_out_t out;
+    APP_Control_Init(&ac); set_ok(&cmd, &fb);
+    cmd.mode = APP_MODE_ESTOP;
+    step(&ac, &cmd, &fb, &out);
+
+    check_int("init estop: state=FAULT", ac.state, APP_FAULT);
+    check_int("init estop: fault bit", (out.fault_reason & APP_FAULT_ESTOP) != 0, 1);
+}
+
 int main(void)
 {
     test_power_on();
@@ -381,6 +415,8 @@ int main(void)
     test_mode_speed_output();
     test_idle_no_output();
     test_fault_bits_combine();
+    test_position_relative_ref();
+    test_init_estop();
 
     printf("\n==== %d/%d passed ====\n", g_total - g_fail, g_total);
     return (g_fail == 0) ? 0 : 1;
