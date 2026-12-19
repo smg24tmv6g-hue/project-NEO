@@ -73,10 +73,10 @@ const osThreadAttr_t TelemetryTask_attributes = {
   .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityLow,
 };
-/* Definitions for LEDTask */
-osThreadId_t LEDTaskHandle;
-const osThreadAttr_t LEDTask_attributes = {
-  .name = "LEDTask",
+/* Definitions for LED_BUZZERTask */
+osThreadId_t LED_BUZZERTaskHandle;
+const osThreadAttr_t LED_BUZZERTask_attributes = {
+  .name = "LED_BUZZERTask",
   .stack_size = 256 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
@@ -135,7 +135,7 @@ static void MX_SPI2_Init(void);
 static void MX_FDCAN1_Init(void);
 static void MX_UART5_Init(void);
 void StartTelemetryTask(void *argument);
-void StartLEDTask(void *argument);
+void StartLED_BUZZERTask(void *argument);
 void StartPIDTask(void *argument);
 void CANTxStartTask(void *argument);
 void CANRxStartTask(void *argument);
@@ -148,7 +148,7 @@ void RemoteStartTask(void *argument);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-volatile uint32_t flag;
+volatile uint32_t flag=0;
 volatile uint32_t g_last_rx_tick=0;
 GM6020_t motor1;
 Remote_t g_remote;//全局接口
@@ -204,8 +204,8 @@ int main(void)
   MX_FDCAN1_Init();
   MX_UART5_Init();
   /* USER CODE BEGIN 2 */
-  bsp_uart_init();
-  bsp_buzzer_init();
+  bsp_uart_init();//开启串口1 串口选择可以更改宏定义
+  bsp_buzzer_init();//开启buzzer的TIM12PWM
   bsp_led_boot();
   bsp_led_set(0,0,255);
 
@@ -259,8 +259,8 @@ int main(void)
   /* creation of TelemetryTask */
   TelemetryTaskHandle = osThreadNew(StartTelemetryTask, NULL, &TelemetryTask_attributes);
 
-  /* creation of LEDTask */
-  LEDTaskHandle = osThreadNew(StartLEDTask, NULL, &LEDTask_attributes);
+  /* creation of LED_BUZZERTask */
+  LED_BUZZERTaskHandle = osThreadNew(StartLED_BUZZERTask, NULL, &LED_BUZZERTask_attributes);
 
   /* creation of PIDTask */
   PIDTaskHandle = osThreadNew(StartPIDTask, NULL, &PIDTask_attributes);
@@ -756,48 +756,61 @@ void StartTelemetryTask(void *argument)
   /* USER CODE END 5 */
 }
 
-/* USER CODE BEGIN Header_StartLEDTask */
+/* USER CODE BEGIN Header_StartLED_BUZZERTask */
 /**
-* @brief Function implementing the LEDTask thread.
+* @brief Function implementing the LED_BUZZERTask thread.
 * @param argument: Not used
 * @retval None
 */
-/* USER CODE END Header_StartLEDTask */
-void StartLEDTask(void *argument)
+/* USER CODE END Header_StartLED_BUZZERTask */
+void StartLED_BUZZERTask(void *argument)
 {
-  /* USER CODE BEGIN StartLEDTask */
-  /* Infinite loop */
+  /* USER CODE BEGIN StartLED_BUZZERTask */
+  uint32_t tick = osKernelGetTickCount();
+  tick = (tick/10U+1U)*10U;          /* 10ms 基准 */
+  uint32_t cnt = 0;
 
-  uint32_t tick=osKernelGetTickCount();
-  uint32_t cnt=0;
-  tick=(tick/100U+1U)*100U;
-  for(;;)
+  for (;;)
   {
+    bsp_buzzer_tick();
+
     app_out_t snap;
     taskENTER_CRITICAL();
     snap = g_app_out;
     taskEXIT_CRITICAL();
-    uint32_t r=0,g=0,b=0;
+
+    bool pressed;
+    taskENTER_CRITICAL();
+    pressed = (flag!=0);
+    flag = 0;
+    taskEXIT_CRITICAL();
+    if (pressed) bsp_buzzer_beep(2000,70,100);
+
     switch (snap.state) {
-           case APP_IDLE:if ((cnt%5U)<3U) {
-        r=230;g=116;
-      }break;
-           case APP_RUN:if (snap.mode==APP_MODE_SPEED) {
-          g=255;b=255;
-        }else {
-          b=255;
-        }break;
-           case APP_FAULT:if((cnt%2U)==0U) {
-        r=255;
-      }break;
-           case APP_INIT:default:break;
+      case APP_INIT:
+        if ((cnt%20U)<10U) bsp_led_set(255,255,0);
+        else  bsp_led_set(0,0,0);
+        break;
+      case APP_IDLE:
+        bsp_led_set(230,116,0);
+        break;
+      case APP_RUN:
+        if (snap.mode==APP_MODE_POSITION) bsp_led_set(155,59,186);
+        else bsp_led_set(0,255,255);
+        break;
+      case APP_FAULT:
+        if ((cnt%10U) < 5U) { bsp_led_set(255,0,0); }
+        else { bsp_led_set(0,0,0); }
+        break;
+      default:
+        bsp_led_set(0,0,0);
+        break;
     }
-    bsp_led_set(r,g,b);
     cnt++;
-    tick+=100U;
+    tick += 10U;
     osDelayUntil(tick);
   }
-  /* USER CODE END StartLEDTask */
+  /* USER CODE END StartLED_BUZZERTask */
 }
 
 /* USER CODE BEGIN Header_StartPIDTask */
