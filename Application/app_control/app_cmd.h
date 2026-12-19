@@ -9,9 +9,12 @@
 #include "remote.h"
 #include "app_control.h"
 
-// 0=右横 1=右纵 2=左纵 3=左横
-#ifndef APP_RC_THROTTLE_CH
-#define APP_RC_THROTTLE_CH   2
+// 摇杆通道(实测): 0=右横 1=右纵 2=左横 3=左纵
+#ifndef APP_RC_SPEED_CH
+#define APP_RC_SPEED_CH      3     /* 速度模式: 左摇杆上下 */
+#endif
+#ifndef APP_RC_ANGLE_CH
+#define APP_RC_ANGLE_CH      2     /* 位置模式: 左摇杆左右 */
 #endif
 
 // 使能拨杆位置 (1=上 2=中 3=下)
