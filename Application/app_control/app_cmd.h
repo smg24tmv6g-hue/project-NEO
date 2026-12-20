@@ -14,12 +14,12 @@
 #define APP_RC_SPEED_CH      3     /* 速度模式: 左摇杆上下 */
 #endif
 #ifndef APP_RC_ANGLE_CH
-#define APP_RC_ANGLE_CH      2     /* 位置模式: 左摇杆左右 */
+#define APP_RC_ANGLE_CH      3     /* 位置模式: 左摇杆上下（ch2 右半行程只有 1172，改用健康轴） */
 #endif
 
-// 使能拨杆位置 (1=上 2=中 3=下)
+// 使能拨杆: 左拨杆 = sw[1]; 实测 上/中=1, 下=0; 用 1 使能，0 视为关闭
 #ifndef APP_RC_ENABLE_SW
-#define APP_RC_ENABLE_SW     3
+#define APP_RC_ENABLE_SW     1
 #endif
 
 //满杆对应的目标转速
