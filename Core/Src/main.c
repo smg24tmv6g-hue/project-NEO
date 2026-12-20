@@ -98,7 +98,7 @@ const osThreadAttr_t CANTxTask_attributes = {
 osThreadId_t CANRxTaskHandle;
 const osThreadAttr_t CANRxTask_attributes = {
   .name = "CANRxTask",
-  .stack_size = 256 * 4,
+  .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityHigh,
 };
 /* Definitions for ATTITUDETask */
@@ -784,8 +784,11 @@ void StartLED_BUZZERTask(void *argument)
     pressed = (flag!=0);
     flag = 0;
     taskEXIT_CRITICAL();
-    if (pressed) bsp_buzzer_beep(2000,70,100);
-
+    if (pressed) {
+      bsp_buzzer_beep(2000,20,100);
+    }else if (snap.state==APP_FAULT && (cnt%100)==0) {
+      bsp_buzzer_beep(1000,40,200);
+    }
     switch (snap.state) {
       case APP_INIT:
         if ((cnt%20U)<10U) bsp_led_set(255,255,0);
@@ -799,8 +802,9 @@ void StartLED_BUZZERTask(void *argument)
         else bsp_led_set(0,255,255);
         break;
       case APP_FAULT:
-        if ((cnt%10U) < 5U) { bsp_led_set(255,0,0); }
-        else { bsp_led_set(0,0,0); }
+        if ((cnt%10U) < 5U) {
+          bsp_led_set(255,0,0);
+        } else { bsp_led_set(0,0,0); }
         break;
       default:
         bsp_led_set(0,0,0);
@@ -829,7 +833,8 @@ void StartPIDTask(void *argument)
   APP_Control_Init(&g_ac);
 //两种模式下的初始化
   pid_init(&pid_position,3.0f,0.0f,0.0f,-100.0f,100.0f,-20.0f,20.0f);
-  pid_init(&pid_speed, 3.0f, 0.4f, 0.0f, -2000.0f, 2000.0f, -2000.0f, 2000.0f);
+  pid_init(&pid_speed, 6.0f, 0.1f, 0.1f, -2000.0f, 2000.0f, -2000.0f, 2000.0f);
+  pid_init(&pid_speed, 6.0f, 0.1f, 0.1f, -2000.0f, 2000.0f, -2000.0f, 2000.0f);
 
   uint32_t tick = osKernelGetTickCount();
   uint32_t last_tick = 0;
@@ -1023,7 +1028,6 @@ void RemoteStartTask(void *argument)
         g_remote = temp_remote_t;//快照判断后从局部传递到全局
         taskEXIT_CRITICAL();
       }
-
     }
       taskENTER_CRITICAL();
       if ((now-g_remote.last_update_tick)>REMOTE_TIMEOUT_MS) {

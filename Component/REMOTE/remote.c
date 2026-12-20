@@ -19,7 +19,7 @@ bool Remote_Decode(const uint8_t *buf, uint16_t len, Remote_t *out)
     uint8_t s1=(uint8_t)((buf[5]>>4) & 0x03u);
     uint8_t s2=(uint8_t)((buf[5]>>6) & 0x03u);//根据手册sw摇杆值为2bit 分别表示3种状态
     if (s1==0) return false;
-    if (s2==0) return false;
+    /* 实测左拨杆下档 = sw[1]=0，是它的正常关闭值；垃圾帧由通道范围检查挡掉 */
     out->ch[0]=(int16_t)ch0;
     out->ch[1]=(int16_t)ch1;
     out->ch[2]=(int16_t)ch2;

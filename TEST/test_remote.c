@@ -87,8 +87,13 @@ static void test_garbage(void)
     memset(b, 0xFF, sizeof(b));
     check_bool("reject: all ones", Remote_Decode(b, REMOTE_FRAME_LEN, &r), false);
 
-    make_frame(b, 1024, 1024, 1024, 1024, 0, 1, 0);   /* switch == 0 非法 */
-    check_bool("reject: switch 0", Remote_Decode(b, REMOTE_FRAME_LEN, &r), false);
+    make_frame(b, 1024, 1024, 1024, 1024, 0, 1, 0);   /* 右拨杆字段 == 0 非法 */
+    check_bool("reject: sw0 0", Remote_Decode(b, REMOTE_FRAME_LEN, &r), false);
+
+    /* 实测左拨杆下 = sw[1]=0，是正常关闭值，应接受 */
+    make_frame(b, 1024, 1024, 1024, 1024, 2, 0, 0);
+    check_bool("decode: sw1 0 allowed", Remote_Decode(b, REMOTE_FRAME_LEN, &r), true);
+    check_int("sw1: 0 value", r.sw[1], 0);
 }
 
 /* 拨轮是完整16位, 不能被掩成11位 */

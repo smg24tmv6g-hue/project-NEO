@@ -18,7 +18,7 @@ typedef struct {
 
 typedef struct {
     int16_t ch[5];//五个通道
-    uint8_t sw[2];//1=上 2=中 3=下
+    uint8_t sw[2];//实测: sw[0]=右拨杆(上2/中3/下1, 模式开关); sw[1]=左拨杆(上/中1/下0, 使能开关)
     bool online;//在线状态
     uint32_t last_update_tick;//最后一次有效帧的系统tick
 } Remote_t;
