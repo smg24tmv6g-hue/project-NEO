@@ -1,6 +1,6 @@
-﻿//
-// GM6020 椹卞姩鐨勪富鏈哄崟娴?瑙ｆ瀽, 闄愬箙, 缁勫抚).
-//
+//GM6020测试
+
+
 #include <stdio.h>
 #include "gm6020.h"
 
@@ -30,14 +30,11 @@ static void check_close(const char *name, float got, float want)
     }
 }
 
-/* 鍙嶉甯? 0x204 + id, 澶х瀛楁 */
 static void test_parse(void)
 {
     GM6020_t m;
     GM6020_Init(&m, 1);
 
-    /* 瑙掑害=0x1F40=8000, 杞€?0xFF9C=-100,
-       鐢垫祦=0x0064=100, 娓╁害=25 */
     uint8_t d[8] = {0x1F, 0x40, 0xFF, 0x9C, 0x00, 0x64, 25, 0};
 
     check_int("parse: matched",      GM6020_ParseFrame(&m, 0x205, d, 8), 1);
@@ -49,7 +46,6 @@ static void test_parse(void)
     check_int("parse: short frame",  GM6020_ParseFrame(&m, 0x205, d, 7), 0);
 }
 
-/* 鎸囦护闄愬箙鍒?+-16384 */
 static void test_clamp(void)
 {
     GM6020_t m;
@@ -65,14 +61,13 @@ static void test_clamp(void)
     check_int("clamp: pass", m.target_current, 500);
 }
 
-/* 绗?缁?ID 1..4 浣跨敤 CAN ID 0x1FE */
 static void test_pack_group0(void)
 {
     GM6020_t m1, m3;
     GM6020_Init(&m1, 1);
     GM6020_Init(&m3, 3);
-    GM6020_SetCurrent(&m1, 100);      /* 0x0064 */
-    GM6020_SetCurrent(&m3, -1000);    /* 0xFC18 */
+    GM6020_SetCurrent(&m1, 100);
+    GM6020_SetCurrent(&m3, -1000);
 
     const GM6020_t *motors[] = {&m1, &m3};
     uint32_t id = 0;
@@ -88,12 +83,11 @@ static void test_pack_group0(void)
     check_int("g0: empty 3", d[3], 0);
 }
 
-/* 绗?缁?ID 5..7 浣跨敤 CAN ID 0x2FE */
 static void test_pack_group1(void)
 {
     GM6020_t m6;
     GM6020_Init(&m6, 6);
-    GM6020_SetCurrent(&m6, 500);      /* 0x01F4 */
+    GM6020_SetCurrent(&m6, 500);
 
     const GM6020_t *motors[] = {&m6};
     uint32_t id = 0;
@@ -105,7 +99,6 @@ static void test_pack_group1(void)
     check_int("g1: low",    d[3], 0xF4);
 }
 
-/* 涓嶅睘浜庢湰缁勭殑鐢垫満琚烦杩?*/
 static void test_group_filter(void)
 {
     GM6020_t m6;
@@ -119,7 +112,6 @@ static void test_group_filter(void)
     check_int("empty list",   GM6020_PackFrame(motors, 0, 0, &id, d), 0);
 }
 
-/* 瑙掑害鎹㈢畻: 0~8191 -> 0~360掳 */
 static void test_angle_to_deg(void)
 {
     check_close("deg: 0",    GM6020_AngleToDeg(0),    0.0f);
@@ -128,7 +120,6 @@ static void test_angle_to_deg(void)
     check_close("deg: 8191", GM6020_AngleToDeg(8191), 359.956f);
 }
 
-/* 鍗风粫: 瑙掑害宸蛋鏈€鐭矾寰?(-180, 180] */
 static void test_angle_diff(void)
 {
     check_close("diff: 10/350", GM6020_AngleDiffDeg(10.0f, 350.0f),  20.0f);

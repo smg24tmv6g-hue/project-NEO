@@ -1,0 +1,15 @@
+add_library(projectneo_app_control STATIC app_control.c)
+add_library(projectneo::app_control ALIAS projectneo_app_control)
+target_include_directories(projectneo_app_control PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(projectneo_app_control PUBLIC c_std_11)
+
+#app_cmd依赖remote 先加remote
+if(TARGET projectneo::remote)
+    add_library(projectneo_app_cmd STATIC app_cmd.c)
+    add_library(projectneo::app_cmd ALIAS projectneo_app_cmd)
+    target_include_directories(projectneo_app_cmd PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(projectneo_app_cmd PUBLIC c_std_11)
+    target_link_libraries(projectneo_app_cmd PUBLIC projectneo::app_control projectneo::remote)
+else()
+    message(STATUS "projectneo: projectneo::app_cmd skipped (add Component/REMOTE first)")
+endif()

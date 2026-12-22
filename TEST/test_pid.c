@@ -1,6 +1,4 @@
-//
-// Created by 23146 on 2026/11/26.
-//
+//PID测试
 #include <stdio.h>
 #include <math.h>
 #include "../Component/Algorithm/PID/pid.h"
@@ -8,7 +6,7 @@
 static int g_total = 0, g_fail = 0;
 #define EPS 1e-4f
 
-/* 断言一个 float 结果，失败只记录不中断，方便一次看全部 */
+
 static void check_close(const char *name, float got, float want)
 {
     g_total++;
@@ -31,16 +29,16 @@ static void test_i_only(void)
 {
     pid_ctrl_t p;
     pid_init(&p, 0.0f, 2.0f, 0.0f,-100.0f, 100.0f, -50.0f, 50.0f);
-    /* dt 必须落在 [PID_DT_MIN_S, PID_DT_MAX_S] (0.001 .. 0.05) 内 */
+    
     check_close("I: first update",pid_update(&p, 10.0f, 5.0f, 0.01f),0.1f);
     check_close("I: second update",pid_update(&p, 10.0f, 5.0f, 0.01f),0.2f);
 }
-/* ... 其余用例 ... */
+
 static void test_d_only(void)
 {
     pid_ctrl_t p;
     pid_init(&p, 0.0f, 0.0f, 1.0f,-1000.0f, 1000.0f, -50.0f, 50.0f);
-    pid_update(&p, 10.0f, 0.0f, 0.01f);          /* d = 10/0.01 = 1000 (达到上限) */
+    pid_update(&p, 10.0f, 0.0f, 0.01f);          
     check_close("D: error change",pid_update(&p, 5.0f, 0.0f, 0.01f),-500.0f);
 }
 static void test_clamp(void)
@@ -56,15 +54,15 @@ static void test_anti_windup(void)
     pid_ctrl_t p;
     pid_init(&p, 1.0f,1.0f,0.0f,-10.0f,10.0f,-50.0f,50.0f);
     for (int i = 0; i < 50; i++)
-        pid_update(&p, 1000.0f, 0.0f, 0.01f);       /* 持续大误差、一直饱和 */
+        pid_update(&p, 1000.0f, 0.0f, 0.01f);       
     check_close("anti-windup: out",p.out,10.0f);
-    check_close("anti-windup: integral",p.integral,0.0f);   /* 被否决，没累计 */
+    check_close("anti-windup: integral",p.integral,0.0f);   
 }
 static void test_bad_dt(void)
 {
     pid_ctrl_t p;
     pid_init(&p, 1.0f, 1.0f, 0.0f, -100.0f, 100.0f, -50.0f, 50.0f);
-    pid_update(&p, 10.0f, 0.0f, 0.01f);             /* 正常一拍：out=10, integral=0.1 */
+    pid_update(&p, 10.0f, 0.0f, 0.01f);             
     float before_i = p.integral, before_out = p.out;
     check_close("bad dt=0: return", pid_update(&p, 10.0f, 0.0f, 0.0f), before_out);
     check_close("bad dt=0: integral", p.integral, before_i);

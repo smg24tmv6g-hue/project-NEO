@@ -7,7 +7,7 @@
 
 #include "cmsis_os2.h"
 
-/* 接收帧队列: ISR 把每帧塞进来, CANRxTask 取出并解析 */
+//接收帧队列 ISR塞进去 CANRxTask取出解析
 extern osMessageQueueId_t can_rxQueueHandle;
 
 typedef struct {

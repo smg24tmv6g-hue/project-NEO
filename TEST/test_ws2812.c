@@ -1,29 +1,69 @@
-//
-// Created by 23146 on 2026/11/8.
-//
+//WS2812编码测试 0->0xC0 1->0xF0
 #include <stdio.h>
-#include <stdint.h>
-#include "../App/ws2812_encode.h"
+#include "ws2812_encode.h"
 
-static int fails = 0;
-#define CHECK(cond, msg) do { if (!(cond)) { printf("FAIL: %s\n", msg); fails = 1; } } while (0)
+static int g_total = 0, g_fail = 0;
+
+static void check_byte(const char *name, uint8_t got, uint8_t want)
+{
+    g_total++;
+    if (got != want) { printf("[FAIL] %-36s got=0x%02X want=0x%02X\n", name, got, want); g_fail++; }
+    else             { printf("[ OK ] %-36s got=0x%02X\n", name, got); }
+}
+
+static void check_range(const char *name, const uint8_t *out, int start, int end, uint8_t want)
+{
+    for (int i = start; i < end; i++) {
+        if (out[i] != want) {
+            printf("[FAIL] %-36s out[%d]=0x%02X want=0x%02X\n", name, i, out[i], want);
+            g_fail++; g_total++;
+            return;
+        }
+    }
+    g_total++;
+    printf("[ OK ] %-36s all=0x%02X\n", name, want);
+}
+
+static void test_red(void)
+{
+    uint8_t out[24];
+    ws2812_encode(0, 255, 0, out);
+    check_range("red: G bytes", out, 0, 8, 0xC0);
+    check_range("red: R bytes", out, 8, 16, 0xF0);
+    check_range("red: B bytes", out, 16, 24, 0xC0);
+}
+
+static void test_high_bit(void)
+{
+    uint8_t out[24];
+    ws2812_encode(0x80, 0, 0, out);
+    check_byte("g=0x80: byte0", out[0], 0xF0);
+    check_byte("g=0x80: byte1", out[1], 0xC0);
+    check_range("g=0x80: G rest", out, 2, 8, 0xC0);
+}
+
+static void test_low_bit(void)
+{
+    uint8_t out[24];
+    ws2812_encode(0, 0, 0x01, out);
+    check_range("b=0x01: B before", out, 16, 23, 0xC0);
+    check_byte("b=0x01: B last", out[23], 0xF0);
+}
+
+static void test_zero(void)
+{
+    uint8_t out[24];
+    ws2812_encode(0, 0, 0, out);
+    check_range("zero: 24 bytes", out, 0, 24, 0xC0);
+}
 
 int main(void)
 {
-    uint8_t out[24];
-    // 向量1 纯红(r=255)：G 段全 0xC0、R 段全 0xF0、B 段全 0xC0
-    ws2812_encode(0, 255, 0, out);
-    for (int i = 0; i < 8; i++)  CHECK(out[i] == 0xC0, "red: G bytes");
-    for (int i = 8; i < 16; i++) CHECK(out[i] == 0xF0, "red: R bytes");
-    for (int i = 16; i < 24; i++)CHECK(out[i] == 0xC0, "red: B bytes");
-    //向量2 g=0x80(仅最高位1)：out[0]=0xF0、out[1]=0xC0
-    ws2812_encode(0x80, 0, 0, out);
-    CHECK(out[0] == 0xF0, "g=0x80: byte0");
-    CHECK(out[1] == 0xC0, "g=0x80: byte1");
-    /* 向量3 全0：24 字节全 0xC0 —— 基线 */
-    ws2812_encode(0, 0, 0, out);
-    for (int i = 0; i < 24; i++) CHECK(out[i] == 0xC0, "zero baseline");
+    test_red();
+    test_high_bit();
+    test_low_bit();
+    test_zero();
 
-    if (fails == 0) printf("PASS: all vectors\n");
-    return fails;
+    printf("\n==== %d/%d passed ====\n", g_total - g_fail, g_total);
+    return (g_fail == 0) ? 0 : 1;
 }

@@ -2,7 +2,7 @@
 // Created by 23146 on 2026/11/14.
 //
 #include "bsp_led.h"
-#include "main.h"
+#include "../../Application/main/main.h"
 #include "../../Component/ENCODE_WS2812/ws2812_encode.h"
 extern SPI_HandleTypeDef hspi6;
 

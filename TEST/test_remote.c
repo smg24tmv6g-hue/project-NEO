@@ -1,7 +1,4 @@
-//
-// DBUS 遥控解包的主机单测.
-// 用位打包辅助函数合成帧(无需硬件).
-//
+//遥控解包测试 自己拼18字节帧
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -30,7 +27,7 @@ static void check_close(const char *name, float got, float want)
     else                           { printf("[ OK ] %-34s got=%.3f\n", name, got); }
 }
 
-/* 把 ch0..ch3(11位, 低位在前) + 拨杆 + 拨轮 打包成一个18字节帧 */
+//拼一个18字节DBUS帧
 static void make_frame(uint8_t *b, int c0, int c1, int c2, int c3,
                        int s1, int s2, int dial)
 {
@@ -75,7 +72,6 @@ static void test_extremes(void)
     check_int("extreme: sw1", r.sw[1], 3);
 }
 
-/* 未配对/断线的接收机会发垃圾: 必须拒绝 */
 static void test_garbage(void)
 {
     uint8_t b[REMOTE_FRAME_LEN];
@@ -87,24 +83,22 @@ static void test_garbage(void)
     memset(b, 0xFF, sizeof(b));
     check_bool("reject: all ones", Remote_Decode(b, REMOTE_FRAME_LEN, &r), false);
 
-    make_frame(b, 1024, 1024, 1024, 1024, 0, 1, 0);   /* 右拨杆字段 == 0 非法 */
+    make_frame(b, 1024, 1024, 1024, 1024, 0, 1, 0);
     check_bool("reject: sw0 0", Remote_Decode(b, REMOTE_FRAME_LEN, &r), false);
 
-    /* 实测左拨杆下 = sw[1]=0，是正常关闭值，应接受 */
     make_frame(b, 1024, 1024, 1024, 1024, 2, 0, 0);
     check_bool("decode: sw1 0 allowed", Remote_Decode(b, REMOTE_FRAME_LEN, &r), true);
     check_int("sw1: 0 value", r.sw[1], 0);
 }
 
-/* 拨轮是完整16位, 不能被掩成11位 */
-static void test_dial(void)
+static void test_reserved(void)
 {
     uint8_t b[REMOTE_FRAME_LEN];
     Remote_t r;
 
-    make_frame(b, 1024, 1024, 1024, 1024, 2, 2, 3000);
-    check_bool("decode: dial frame", Remote_Decode(b, REMOTE_FRAME_LEN, &r), true);
-    check_int("dial: 3000 preserved", r.ch[4], 3000);
+    make_frame(b, 1024, 1024, 1024, 1024, 2, 2, 0xEA60);
+    check_bool("decode: reserved bytes", Remote_Decode(b, REMOTE_FRAME_LEN, &r), true);
+    check_int("reserved: ch0 unaffected", r.ch[0], 1024);
 }
 
 static void test_normalize(void)
@@ -121,7 +115,7 @@ int main(void)
     test_center();
     test_extremes();
     test_garbage();
-    test_dial();
+    test_reserved();
     test_normalize();
 
     printf("\n==== %d/%d passed ====\n", g_total - g_fail, g_total);

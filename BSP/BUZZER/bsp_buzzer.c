@@ -2,7 +2,7 @@
 // Created by 23146 on 2026/11/14.
 //
 #include "bsp_buzzer.h"
-#include "main.h"
+#include "../../Application/main/main.h"
 extern TIM_HandleTypeDef htim12;
 static uint32_t beep_until=0;
 void bsp_buzzer_init(void) {

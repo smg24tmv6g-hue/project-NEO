@@ -152,9 +152,9 @@ volatile uint32_t flag=0;
 volatile uint32_t g_last_rx_tick=0;
 GM6020_t motor1;
 Remote_t g_remote;//全局接口
-app_out_t g_app_out;        /* latest app-control output, for telemetry */
+app_out_t g_app_out;        //遥测用
 
-/* 给上层的一致性快照; 离线时返回 false */
+//给上层读的快照 离线返回false
 bool Remote_GetData(Remote_t *out)
 {
     if (out==NULL) return false;
@@ -214,7 +214,7 @@ int main(void)
   printf("imu ret=%d\r\n", imu_ret);
   GM6020_Init(&motor1, 1);
 
-  /* CAN 稍后启动(等 can_rxQueueHandle 创建, 见 RTOS_QUEUES) */
+  //CAN等队列建好再启动
   /* USER CODE END 2 */
 
   /* Init scheduler */
@@ -242,7 +242,7 @@ int main(void)
 
   can_rxQueueHandle = osMessageQueueNew(16, sizeof(CAN_RX_t), NULL);
 
-  /* 队列存在后才启动 CAN, 否则早期帧会丢, 且 RX FIFO 可能被填满后再也不触发中断 */
+  //先建队列再启动CAN 不然早期帧丢了 FIFO满了就不进中断
   {
     int can_ret = bsp_can_init();
     if (can_ret != 0) {
@@ -251,7 +251,7 @@ int main(void)
     }
   }
 
-  /* 遥控队列已创建, 可以启动 UART5 接收 */
+  //遥控队列建好再开UART5接收
   bsp_uart5_start();
   /* USER CODE END RTOS_QUEUES */
 
@@ -767,7 +767,7 @@ void StartLED_BUZZERTask(void *argument)
 {
   /* USER CODE BEGIN StartLED_BUZZERTask */
   uint32_t tick = osKernelGetTickCount();
-  tick = (tick/10U+1U)*10U;          /* 10ms 基准 */
+  tick = (tick/10U+1U)*10U;//100hz频率
   uint32_t cnt = 0;
 
   for (;;)
@@ -781,8 +781,8 @@ void StartLED_BUZZERTask(void *argument)
 
     bool pressed;
     taskENTER_CRITICAL();
-    pressed = (flag!=0);
-    flag = 0;
+    pressed =(flag!=0);
+    flag=0;
     taskEXIT_CRITICAL();
     if (pressed) {
       bsp_buzzer_beep(2000,20,100);
@@ -792,26 +792,26 @@ void StartLED_BUZZERTask(void *argument)
     switch (snap.state) {
       case APP_INIT:
         if ((cnt%20U)<10U) bsp_led_set(255,255,0);
-        else  bsp_led_set(0,0,0);
+        else bsp_led_set(0,0,0);
         break;
       case APP_IDLE:
         bsp_led_set(230,116,0);
         break;
       case APP_RUN:
-        if (snap.mode==APP_MODE_POSITION) bsp_led_set(155,59,186);
-        else bsp_led_set(0,255,255);
+        if (snap.mode==APP_MODE_POSITION) bsp_led_set(133,0,255);
+        else bsp_led_set(0,160,255);
         break;
       case APP_FAULT:
         if ((cnt%10U) < 5U) {
           bsp_led_set(255,0,0);
-        } else { bsp_led_set(0,0,0); }
+        } else { bsp_led_set(0,0,0);}
         break;
       default:
         bsp_led_set(0,0,0);
         break;
     }
     cnt++;
-    tick += 10U;
+    tick +=10U;
     osDelayUntil(tick);
   }
   /* USER CODE END StartLED_BUZZERTask */
@@ -834,7 +834,6 @@ void StartPIDTask(void *argument)
 //两种模式下的初始化
   pid_init(&pid_position,3.0f,0.0f,0.0f,-100.0f,100.0f,-20.0f,20.0f);
   pid_init(&pid_speed, 6.0f, 0.1f, 0.1f, -2000.0f, 2000.0f, -2000.0f, 2000.0f);
-  pid_init(&pid_speed, 6.0f, 0.1f, 0.1f, -2000.0f, 2000.0f, -2000.0f, 2000.0f);
 
   uint32_t tick = osKernelGetTickCount();
   uint32_t last_tick = 0;
@@ -853,14 +852,12 @@ void StartPIDTask(void *argument)
     bool rc_ok = Remote_GetData(&rc);
     app_cmd_t cmd;
     App_CmdFromRemote(rc_ok ? &rc : NULL, &cmd);
-
     //反馈
     app_fb_t fb;
     fb.rpm = (float)motor1.feedback.speed;
     fb.angle_deg=GM6020_AngleToDeg(motor1.feedback.angle);
     fb.motor_online = (HAL_GetTick() - g_last_rx_tick) < 100U;
     fb.over_temp    = motor1.feedback.temperature > 60U;
-
     //状态机
     app_out_t out;
     APP_Control_Step(&g_ac, &cmd, &fb, dt, &out);
@@ -980,11 +977,11 @@ void StartATTITUDETask(void *argument)
     float amg[3],gdps[3];
     if (bsp_imu_read_scaled(amg, gdps) == 0)
     {
-      float ax = amg[0]*0.001f;//mg转化为g
+      float ax = amg[0]*0.001f;//mg转g
       float ay = amg[1]*0.001f;
       float az = amg[2]*0.001f;
 
-      float gx = gdps[0] *BSP_IMU_DEG_TO_RAD;//degree_per_second转化为rad/s
+      float gx = gdps[0] *BSP_IMU_DEG_TO_RAD;//dps转rad/s
       float gy = gdps[1] *BSP_IMU_DEG_TO_RAD;
       float gz = gdps[2] *BSP_IMU_DEG_TO_RAD;
 
@@ -1016,7 +1013,7 @@ void RemoteStartTask(void *argument)
 {
   /* USER CODE BEGIN RemoteStartTask */
   Remote_Msg_t msg;
-  Remote_t temp_remote_t;//局部接口判断数据合法性 不污染全局接口的值
+  Remote_t temp_remote_t;//先放局部 校验过再写全局
   for (;;) {
     uint32_t now=osKernelGetTickCount();
     if (osMessageQueueGet(remote_rxQueueHandle,&msg,NULL,20U)==osOK) {
@@ -1025,7 +1022,7 @@ void RemoteStartTask(void *argument)
         temp_remote_t.last_update_tick = now;
         temp_remote_t.online = true;
         taskENTER_CRITICAL();
-        g_remote = temp_remote_t;//快照判断后从局部传递到全局
+        g_remote = temp_remote_t;//校验通过再更新
         taskEXIT_CRITICAL();
       }
     }
