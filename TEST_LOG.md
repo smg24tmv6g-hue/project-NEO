@@ -164,40 +164,54 @@
 - 教训3：串级中速度环的目标要来自位置环输出，否则位置环白算
 - 教训4：printf 格式串占位符数量要和参数一致，否则后续参数全部错位（遥测曾少传一个角度）
 - 欠账：上板验证角度方向与参数、LED 状态灯语、位置阶跃曲线
-# 2026-12-17 位置模式上板测试 / 遥控排查
-- 现象：电机灯橙绿交替；VOFA 看 mode 调不到 1；推杆无反应
-- 排查：遥测 state=3 fault=0x1 remote_control=0 → 遥控数据丢失；加 u5rx 计数（约 70 帧/s）和 RXraw 打印 → 帧为 01 38 00 00 00 00，各通道≈0、sw=0，Remote_Decode 拒绝 → 判断为接收机 fail-safe 输出
-- 转折：确认是"没有履行上升沿规则"——上电时 s1 已在使能位，IDLE 不会启动；先让 s1 回非使能位再拨下后才正常
-- 结果：遥控恢复；板载 LED 按状态显示（IDLE 橙慢闪 / RUN 速度 青 / RUN 位置 蓝 / FAULT 红闪）；电机反馈正常（id=1 angle≈3469 temp=25）
-- 教训1：接收机 fail-safe 帧会被合法性校验拒绝（安全设计），不要当成串口 bug；要看 raw 字节
-- 教训2：上电/FAULT 恢复都要先让 s1 回非使能位，再拨下产生上升沿
-- 教训3："接收机绿灯亮"只说明接收机工作，要看 u5rx / RXraw 才知道 MCU 收到的是不是有效帧
-- 教训4：遥测 mode 只在 RUN 时更新，IDLE/FAULT 下拨 s2 不会改变它
-- 教训5：taskDISABLE_INTERRUPTS() 不能和 taskEXIT_CRITICAL() 配对（嵌套计数不匹配→configASSERT→关中断死循环）；临界区必须 taskENTER_CRITICAL()/taskEXIT_CRITICAL()
-- 欠账：S1/S2 物理档位与数值(1/2/3)的对应关系待实测；位置模式上板验证（角度方向/外环参数）待电机可用；调试打印已撤销
-# 2026-12-19 代码清理（消除编译警告）
-- 现状：注释掉调试打印后留下 7 条 unused 警告（can_ret / amg / gdps / 4 个 CAN 计数）
-- 处理1：can_ret 改为只在 bsp_can_init() 失败时打印，保留返回值判断
-- 处理2：删除 IMUTask（ATTITUDETask 已以 200Hz 读 IMU；同时消除两个任务无互斥并发读 SPI2 的隐患）；CubeMX 任务表与 .ioc 同步删除
-- 处理3：删除 CANTx 的 ok/bad 计数与注释打印、CANRx 的 idle 诊断、bsp_can.c 的 ISR 调试计数
-- 结果：7 个任务；构建 0 warning（FLASH 85464 B）；130 条主机测试通过
-- 教训1：调试打印是临时脚手架，定位后要连同计数/变量一起清理，不能只注释
-- 教训2：删任务要同步 CubeMX 任务表、.ioc、main.c、README（否则下次 Generate 又回来）
-- 补充（12-18 实测）：摇杆通道 ch0 右横 / ch1 右纵 / ch2 左横 / ch3 左纵；app_cmd 改为 速度=ch3、位置=ch2；之前把 ch2 当油门是错的
-# 2026-12-19 位置模式参考角（±80 相对偏移）
-- 问题：位置模式软限位按绝对角度 ±80°，板上当前角度 152.4° 时进入位置模式目标被钳成 80°，无扰失效
-- 改法：app_control_t 增加 angle_reference；进入位置模式(entered||mode_change)时设为当前角度；摇杆给的是偏移，clamp ±80 后 target_angle = angle_reference + offset
-- 测试：更新 test_mode_switch_bumpless / test_position_enter_run 的预期；新增 test_position_relative_ref / test_init_estop；AppControl 51→56 条，总 135 条
-- 同时修复：APP_INIT 改用 fault ? FAULT : IDLE（上电急停直接 FAULT）；else 分支补 out->target_angle 赋值
-- 结果：构建 0 warning；135/135 通过；文档同步（README / INTERVIEW_QA / PROJECT_POSITION）
-# 2026-12-20 拨杆映射纠正 / LED+蜂鸣器 / CAN 恢复 / 位置模式上板
-- 问题：拨杆字段与物理左右相反——右拨杆=sw[0]（实测 上2 中3 下1），左拨杆=sw[1]（上/中1 下0）；CAN 线红黑接反时无反馈；蜂鸣器在 FAULT 里 while(1) 重触发导致任务卡死
-- 排查：串口打印 b5/sw0/sw1 得到 9 组拨杆表；打印原始 ch0~ch3 发现 ch2 右半侧最大只有 1172（其他轴约 1600）
-- 改法：
-  - remote.c：允许 sw[1]=0（左拨杆下档是正常关闭值），补测试 sw1=0 可接受
-  - app_cmd：enable=sw[1]==1（左拨杆上/中使能）；mode 用 sw[0]（右拨杆 上=速度 中=位置 下=急停）
-  - 位置模式角度通道改用 ch3（左摇杆上下，健康轴），ch2 待修
-  - LED_BUZZER：10ms 基准；INIT 黄闪、IDLE 橙、RUN 速度青、RUN 位置紫、FAULT 红闪；按键短鸣；FAULT 每秒一声报警
-  - CANRxTask/TelemetryTask 栈 512 words；速度环 PID kp=6, ki=0.1, kd=0.1
-- 结果：state=2、fault=0x0；模式切换、位置模式无扰进入正常；位置角可用 ch3 控制
-- 欠账：ch2 右半侧行程异常（遥控器硬件）；位置环参数/阶跃数据；调试打印已撤；新速度环参数待再验证
+## 2026-12-17 位置模式上板 / 遥控排查
+- 方式：上板 + VOFA，看遥测和 RXraw
+- 现象：电机灯橙绿交替；mode 调不到 1；推杆没反应
+- 排查：遥测 state=3 fault=0x1 remote_control=0，遥控数据丢了；加 u5rx 计数（约70帧/s）和 RXraw 打印，帧是 01 38 00 00 00 00，ch≈0、sw=0，Remote_Decode 拒收 → 判断是接收机 fail-safe
+- 转折：上电时 s1 已经在使能位，IDLE 不会启动；先回非使能位再拨下才正常
+- 结果：遥控恢复；LED 按状态显示（IDLE 橙慢闪 / RUN 速度青 / RUN 位置蓝 / FAULT 红闪）；电机反馈正常（id=1 angle≈3469 temp=25）
+- 教训1：fail-safe 帧会被合法性校验拒绝（安全设计），不是串口 bug；先看 raw
+- 教训2：上电和 FAULT 恢复都要先让 s1 回非使能位再拨下，靠新的上升沿
+- 教训3：接收机绿灯亮只说明接收机工作，要看 u5rx/RXraw 才知道 MCU 收到的是不是有效帧
+- 教训4：mode 只在 RUN 更新，IDLE/FAULT 下拨 s2 不变
+- 教训5：taskDISABLE_INTERRUPTS() 不能配 taskEXIT_CRITICAL()，要 taskENTER_CRITICAL()/taskEXIT_CRITICAL()；配错会 configASSERT 关中断死循环
+- 欠账：S1/S2 物理档位和数值对应待实测；位置模式方向/参数等电机；调试打印已撤
+## 2026-12-19 代码清理
+- 现状：调试打印注释掉后还有 7 个 unused 警告（can_ret / amg / gdps / 4 个 CAN 计数）
+- 处理1：can_ret 改成只在 bsp_can_init() 失败时打印，保留返回值判断
+- 处理2：删除 IMUTask（ATTITUDETask 已读 IMU；两个任务读 SPI2 也没互斥），同步 CubeMX 任务表和 .ioc
+- 处理3：删 CANTx 的 ok/bad、CANRx 的 idle 诊断、bsp_can.c 的 ISR 调试计数和对应打印
+- 结果：7 个任务；构建 0 warning（FLASH 85464B）；130 条主机测试通过
+- 教训1：调试打印是临时脚手架，定位完要连同计数/变量一起删，不能只注释
+- 教训2：删任务要同步 CubeMX 任务表、.ioc、main.c、README
+- 补（12-18 实测）：ch0 右横 / ch1 右纵 / ch2 左横 / ch3 左纵；app_cmd 速度=ch3、位置=ch2；之前把 ch2 当油门是错的
+## 2026-12-19 位置模式参考角（±80 相对偏移）
+- 问题：位置模式软限位按绝对角 ±80，板子当前 152.4° 时进位置模式目标被钳成 80°，无扰失效
+- 改法：app_control_t 加 angle_reference；进位置模式/切模式时记当前角度；摇杆给偏移，限 ±80 后 target_angle = angle_reference + offset
+- 测试：改 test_mode_switch_bumpless / test_position_enter_run 的预期，新加 test_position_relative_ref / test_init_estop；AppControl 51→56，总 135
+- 同时修：APP_INIT 改成 fault ? FAULT : IDLE（上电急停直接 FAULT）；else 分支补 out->target_angle
+- 结果：构建 0 warning；135/135；README 同步（当时的 INTERVIEW_QA/PROJECT_POSITION 后来删了）
+## 2026-12-20 拨杆映射纠正 / LED+蜂鸣器 / CAN 恢复 / 位置模式上板
+- 问题：拨杆字段和物理左右反了：右拨杆=sw[0]（上2中3下1），左拨杆=sw[1]（上/中1下0）；CAN 红黑接反没反馈；蜂鸣器在 FAULT 里 while(1) 重触发把任务卡死
+- 排查：串口打 b5/sw0/sw1 得拨杆表；打 ch0~ch3 发现 ch2 右半侧最大只有 1172（其他轴约1600）
+- 改法：remote.c 允许 sw[1]=0 并补测试；app_cmd enable=sw[1]==1，mode 用 sw[0]（上速度/中位置/下急停）；位置角改用 ch3（ch2 待修）
+- LED_BUZZER：10ms 基准；INIT 黄闪 / IDLE 橙 / RUN 速度青 / RUN 位置紫 / FAULT 红闪；按键短鸣；FAULT 每秒一声
+- CANRxTask / TelemetryTask 栈 512 words；速度环 kp=6 ki=0.1 kd=0.1
+- 结果：state=2 fault=0x0；模式切换、位置模式无扰进入正常；位置角可用 ch3 控制
+- 欠账：ch2 右半行程异常（遥控器硬件）；位置环参数/阶跃数据；新速度环参数待再验证；调试打印已撤
+## 2026-12-21 主机单测补全（app_cmd + WS2812）
+- 问题：拨杆映射写错到上板才发现，app_cmd 之前没单测；test_ws2812.c 的 include 还是旧目录，也没进 build_test.bat
+- 改动：新增 test_app_cmd.c（32 条）；修 test_ws2812.c（include、计数、G/R/B 位序和首尾位，9 条）；接入 build_test.bat
+- 结果：7 套 178 条全过（14+11+34+22+9+32+56）
+- 欠账：app_cmd 映射按现在这支遥控写死，换遥控或修 ch2 后测试要同步改
+## 2026-12-21 README 框架说明
+- 方式：README 改成给使用者看的，补快速开始、安全操作、遥测、分层、模块职责、数据流/并发、状态机、遥控映射、控制算法、扩展指南、测试/上板验证和已知限制
+- 结果：构建 0 warning；主机 178/178；内容跟当时的 LED RGB、拨杆映射对得上
+- 欠账：架构图还是文本；代码或映射改了要同步 README
+## 2026-12-22 遥控原始值 / CMake / 注释精简
+- 方式：主机测试 + 构建；对照实验室 dr16 看了下遥控原始值
+- 遥控：Remote_t.ch 改 uint16_t（4通道）；
+- 框架：组件和 app_control 加 CMakeLists，导出 projectneo::xxx；TEST 用 CMake/CTest；README 补说明；main.c/main.h 移到 Application/main；固件根 CMake 和 build_test.bat 没动
+- 注释：头文件大段 API 说明撤回，恢复短注释；必要注释改成我的短句风格；顺手修了 app_control 两处写反的 state_time 注释；测试注释也压了
+- 验证：ctest 7/7；build_test.bat 178/178；固件 0 warning（FLASH 85896B）
+- 欠账：固件根 CMake 还没链组件 target；app_cmd 映射按当前遥控写死

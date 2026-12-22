@@ -1,7 +1,7 @@
 //
 // Created by 23146 on 2026/11/20.
 //
-#include "main.h"
+#include "../../Application/main/main.h"
 #include "bsp_imu.h"
 #include "stdio.h"
 //CS控制层
@@ -54,7 +54,7 @@ static int acc_write_reg(uint8_t reg, uint8_t val)
 }
 static int gyro_write_reg(uint8_t reg, uint8_t val)
 {
-    uint8_t tx[2]={(uint8_t)(reg & 0x7F),val};
+    uint8_t tx[2]={(uint8_t)(reg&0x7F),val};
     GYRO_CS_LOW();
     HAL_StatusTypeDef st=HAL_SPI_Transmit(&hspi2,tx,2,BSP_IMU_TIMEOUT);
     GYRO_CS_HIGH();

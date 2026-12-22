@@ -1,0 +1,7 @@
+add_library(projectneo_attitude STATIC attitude.c)
+add_library(projectneo::attitude ALIAS projectneo_attitude)
+target_include_directories(projectneo_attitude PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(projectneo_attitude PUBLIC c_std_11)
+if(NOT MSVC)
+    target_link_libraries(projectneo_attitude PUBLIC m)
+endif()

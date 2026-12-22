@@ -2,12 +2,12 @@
 // Created by 23146 on 2026/11/19.
 //
 #include "bsp_can.h"
-#include "main.h"
+#include "../../Application/main/main.h"
 #include <stddef.h>
 
 extern FDCAN_HandleTypeDef hfdcan1;
 
-/* 队列句柄(在 main 的 RTOS_QUEUES 里用 sizeof(CAN_RX_t) 创建) */
+//CAN队列句柄 在main里创建
 osMessageQueueId_t can_rxQueueHandle = NULL;
 
 int bsp_can_init(void)
@@ -37,19 +37,15 @@ int bsp_can_send(uint32_t id, const uint8_t *data, uint8_t len)
     return (HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &h, (uint8_t *)data) == HAL_OK) ? 0 : -2;
 }
 
-/* ISR: 只取帧、入队.
- * 不解析、不打印、不阻塞.
- * 重要: 必须把 RX FIFO 排空. 若留着帧, FIFO 满了之后 RF0N 不再置位,
- * 中断就再也不会进来了. */
+//ISR只取帧入队 不解析不打印不阻塞
+//一次把RX FIFO取空 不然FIFO满了RF0N不再置位 中断就不来了
 void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hcan, uint32_t RxFifo0ITs)
 {
     if (hcan->Instance != FDCAN1) return;
-
     FDCAN_RxHeaderTypeDef rh;
     uint8_t d[8];
     uint32_t guard = 0;
-
-    while (guard++< 8U)
+    while (guard++< 8U)//最多清8次 防止死循环
     {
         if (HAL_FDCAN_GetRxMessage(hcan, FDCAN_RX_FIFO0, &rh, d) != HAL_OK) {
             break;
@@ -58,7 +54,7 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hcan, uint32_t RxFifo0ITs)
             CAN_RX_t f;
             f.id = rh.Identifier;
             f.data_len = (uint8_t)rh.DataLength;
-            for (int i = 0; i < 8; i++) f.data[i] = d[i];
+            for (int i=0; i<8; i++) f.data[i] = d[i];
             (void)osMessageQueuePut(can_rxQueueHandle, &f, 0, 0);
         }
     }

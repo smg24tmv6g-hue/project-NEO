@@ -31,6 +31,21 @@ echo ==== Remote (DBUS) host tests ====
 if errorlevel 1 ( echo REMOTE BUILD FAILED & set FAILED=1) else ( TEST\remote_test.exe & if errorlevel 1 ( echo REMOTE TESTS FAILED & set FAILED=1) )
 
 echo.
+echo ==== WS2812 encode host tests ====
+%GCC% -std=c11 -Wall -Wextra ^
+      -I Component\ENCODE_WS2812 ^
+      -o TEST\ws2812_test.exe TEST\test_ws2812.c Component\ENCODE_WS2812\ws2812_encode.c -lm
+if errorlevel 1 ( echo WS2812 BUILD FAILED & set FAILED=1) else ( TEST\ws2812_test.exe & if errorlevel 1 ( echo WS2812 TESTS FAILED & set FAILED=1) )
+
+echo.
+echo ==== App cmd (remote to app_cmd) host tests ====
+%GCC% -std=c11 -Wall -Wextra ^
+      -I Application\app_control ^
+      -I Component\REMOTE ^
+      -o TEST\app_cmd_test.exe TEST\test_app_cmd.c Application\app_control\app_cmd.c Component\REMOTE\remote.c -lm
+if errorlevel 1 ( echo APP_CMD BUILD FAILED & set FAILED=1) else ( TEST\app_cmd_test.exe & if errorlevel 1 ( echo APP_CMD TESTS FAILED & set FAILED=1) )
+
+echo.
 echo ==== App control host tests ====
 %GCC% -std=c11 -Wall -Wextra ^
       -I Application\app_control ^

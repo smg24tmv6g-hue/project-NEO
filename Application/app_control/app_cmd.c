@@ -1,6 +1,4 @@
-//
-// 遥控(DBUS) -> app_cmd_t 适配
-//
+//遥控数据转成统一指令
 #include "app_cmd.h"
 
 void App_CmdFromRemote(const Remote_t *rc, app_cmd_t *cmd)
@@ -19,7 +17,7 @@ void App_CmdFromRemote(const Remote_t *rc, app_cmd_t *cmd)
     cmd->target_angle = angle_norm * 90.0f;
     cmd->enable = (rc->sw[1] == APP_RC_ENABLE_SW);
     cmd->alive = rc->online;
-    /* 模式拨杆: 右拨杆 = sw[0]; 实测 上=2 中=3 下=1 */
+    //右拨杆 上2速度 中3位置 其他急停
     cmd->mode = (rc->sw[0]==2) ? APP_MODE_SPEED
               : (rc->sw[0]==3) ? APP_MODE_POSITION
               : APP_MODE_ESTOP;
