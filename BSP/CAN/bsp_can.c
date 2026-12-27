@@ -38,7 +38,7 @@ int bsp_can_send(uint32_t id, const uint8_t *data, uint8_t len)
 }
 
 //ISR只取帧入队 不解析不打印不阻塞
-//一次把RX FIFO取空 不然FIFO满了RF0N不再置位 中断就不来了
+//一次把RXFIFO清空 否则中断无法进来
 void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hcan, uint32_t RxFifo0ITs)
 {
     if (hcan->Instance != FDCAN1) return;

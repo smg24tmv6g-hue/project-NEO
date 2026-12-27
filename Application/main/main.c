@@ -153,6 +153,8 @@ volatile uint32_t g_last_rx_tick=0;
 GM6020_t motor1;
 Remote_t g_remote;//全局接口
 app_out_t g_app_out;        //遥测用
+volatile uint8_t g_remote_b5=0;//临时RAW打印 测完删
+
 
 //给上层读的快照 离线返回false
 bool Remote_GetData(Remote_t *out)
@@ -238,7 +240,7 @@ int main(void)
   remote_rxQueueHandle = osMessageQueueNew (8, 18, &remote_rxQueue_attributes);
 
   /* USER CODE BEGIN RTOS_QUEUES */
-  //CAN 队列在这里创建 条目大小是 sizeof(CAN_RX_t);
+  //CAN队列在这里创建 每个任务字节大小是 sizeof(CAN_RX_t);
 
   can_rxQueueHandle = osMessageQueueNew(16, sizeof(CAN_RX_t), NULL);
 
@@ -250,7 +252,6 @@ int main(void)
                       can_ret, (unsigned long)hfdcan1.ErrorCode);
     }
   }
-
   //遥控队列建好再开UART5接收
   bsp_uart5_start();
   /* USER CODE END RTOS_QUEUES */
@@ -737,7 +738,7 @@ void StartTelemetryTask(void *argument)
 {
   /* USER CODE BEGIN 5 */
   uint32_t tick=osKernelGetTickCount();
-  tick=(tick/200U+1U)*200U;
+  tick=(tick/50U+1U)*50U;
   for(;;)
   {
     Remote_t rc;
@@ -746,11 +747,19 @@ void StartTelemetryTask(void *argument)
     taskENTER_CRITICAL();
     snap = g_app_out;
     taskEXIT_CRITICAL();
-    bsp_uart_printf("state=%d target_rpm=%.0f target_angle=%.1f actual_angle=%.1f rpm=%d target_current=%d fault=0x%lX remote_control=%d mode=%d\r\n",
+    bool motor_online = (HAL_GetTick() - g_last_rx_tick) < 100U;
+    bsp_uart_printf("state=%d target_rpm=%.0f target_angle=%.1f actual_angle=%.1f rpm=%d target_current=%d motor_online=%d fault=0x%lX remote_control=%d mode=%d\r\n",
                     (int)snap.state, snap.target_rpm,snap.target_angle,GM6020_AngleToDeg(motor1.feedback.angle),
                     (int)motor1.feedback.speed, (int)motor1.target_current,
+                    motor_online ? 1 : 0,
                     (unsigned long)snap.fault_reason, rc_ok ? 1 : 0,(int)snap.mode);
-    tick+=200U;
+    if (rc_ok) {
+      // bsp_uart_printf("RAW b5=0x%02X ch0=%u ch1=%u ch2=%u ch3=%u sw0=%u sw1=%u\r\n",
+      //                 (unsigned)g_remote_b5,
+      //                 rc.ch[0], rc.ch[1], rc.ch[2], rc.ch[3], rc.sw[0], rc.sw[1]);
+      bsp_uart_printf("%d,%d,%d,%d,%d,%d\r\n", rc.ch[0], rc.ch[1], rc.ch[2], rc.ch[3], rc.sw[0], rc.sw[1]);
+    }
+    tick+=50U;
     osDelayUntil(tick);
   }
   /* USER CODE END 5 */
@@ -787,7 +796,7 @@ void StartLED_BUZZERTask(void *argument)
     if (pressed) {
       bsp_buzzer_beep(2000,20,100);
     }else if (snap.state==APP_FAULT && (cnt%100)==0) {
-      bsp_buzzer_beep(1000,40,200);
+      bsp_buzzer_beep(1000,100,200);
     }
     switch (snap.state) {
       case APP_INIT:
@@ -938,12 +947,12 @@ void CANRxStartTask(void *argument)
         }
       }
 
-      //500hz刷新一次 防止串口被大量挤占
+      //500ms刷新一次 防止串口被大量挤占
       if (HAL_GetTick() - print_tick >= 500U) {
         print_tick = HAL_GetTick();
-        bsp_uart_printf("GM6020 id=%u angle=%u rpm=%d cur=%d temp=%u\r\n",
-                 motor1.id, motor1.feedback.angle, motor1.feedback.speed,
-                 motor1.feedback.current, motor1.feedback.temperature);
+        // bsp_uart_printf("GM6020 id=%u angle=%u rpm=%d cur=%d temp=%u\r\n",
+        //          motor1.id, motor1.feedback.angle, motor1.feedback.speed,
+        //          motor1.feedback.current, motor1.feedback.temperature);
       }
     }
   }
@@ -991,10 +1000,10 @@ void StartATTITUDETask(void *argument)
     if (HAL_GetTick() - print_tick >= 200U)
     {
       print_tick = HAL_GetTick();
-      bsp_uart_printf("roll=%.1f pitch=%.1f yaw=%.1f\r\n",
-                      attitude.roll  * 57.2958f,
-                      attitude.pitch * 57.2958f,
-                      attitude.yaw   * 57.2958f);
+      // bsp_uart_printf("roll=%.1f pitch=%.1f yaw=%.1f\r\n",
+      //                 attitude.roll  * 57.2958f,
+      //                 attitude.pitch * 57.2958f,
+      //                 attitude.yaw   * 57.2958f);
     }
     tick += 5U;
     osDelayUntil(tick);
@@ -1017,12 +1026,14 @@ void RemoteStartTask(void *argument)
   for (;;) {
     uint32_t now=osKernelGetTickCount();
     if (osMessageQueueGet(remote_rxQueueHandle,&msg,NULL,20U)==osOK) {
-      if (Remote_Decode(msg.data,REMOTE_FRAME_LEN,&temp_remote_t))
+      bool ok = Remote_Decode(msg.data,REMOTE_FRAME_LEN,&temp_remote_t);
+      if (ok)
       {
         temp_remote_t.last_update_tick = now;
         temp_remote_t.online = true;
         taskENTER_CRITICAL();
         g_remote = temp_remote_t;//校验通过再更新
+        g_remote_b5 = msg.data[5];//临时RAW打印 测完删
         taskEXIT_CRITICAL();
       }
     }
@@ -1031,6 +1042,7 @@ void RemoteStartTask(void *argument)
         g_remote.online=false;
       }
       taskEXIT_CRITICAL();
+    osDelay(1);
   }
 
   /* USER CODE END RemoteStartTask */

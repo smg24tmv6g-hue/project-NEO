@@ -215,3 +215,9 @@
 - 注释：头文件大段 API 说明撤回，恢复短注释；必要注释改成我的短句风格；顺手修了 app_control 两处写反的 state_time 注释；测试注释也压了
 - 验证：ctest 7/7；build_test.bat 178/178；固件 0 warning（FLASH 85896B）
 - 欠账：固件根 CMake 还没链组件 target；app_cmd 映射按当前遥控写死
+## 2026-12-26 无电机核对 / 遥测补 motor_online
+- 方式：对照考核要求查代码；固件构建 + 主机测试
+- 改动：TelemetryTask 增加 motor_online（100ms 内有没有 0x205 反馈）；README 同步遥测字段、补考核要求对照和速度环验证步骤
+- 核对：速度模式链路（ch3 → target_rpm → app_control → pid_speed → GM6020 → 0x1FE）代码完整；缺的是电机实机验证；使能、失联、急停、LED、串口逻辑都有
+- 结果：固件 0 warning（FLASH 85944B）；CTest 7/7；build_test.bat 178/178
+- 欠账：电机到位后做速度环 ±50/±100 rpm 阶跃、断联和反馈超时实机复测

@@ -52,7 +52,7 @@ cmake -S TEST -B TEST/build -G "MinGW Makefiles" -DCMAKE_C_COMPILER=D:/MSYS2/ucr
 > 本机实测的拨杆映射（**和常见 DR16 资料不同，务必按这个来**）：
 
 | 物理拨杆 | 位置 | 作用 |
-|---|---|---|
+|---|---|---|h
 | **左拨杆** | 上 / 中（值 1） | 使能 ON |
 | **左拨杆** | 下（值 0） | 使能 OFF |
 | **右拨杆** | 上（值 2） | 模式：速度 |
@@ -84,7 +84,7 @@ cmake -S TEST -B TEST/build -G "MinGW Makefiles" -DCMAKE_C_COMPILER=D:/MSYS2/ucr
 ### 1.5 遥测（USART1，115200 8N1，5 Hz）
 
 ```
-state=2 target_rpm=0 target_angle=117.4 actual_angle=117.4 rpm=0 target_current=0 fault=0x0 remote_control=1 mode=0
+state=2 target_rpm=0 target_angle=117.4 actual_angle=117.4 rpm=0 target_current=0 motor_online=1 fault=0x0 remote_control=1 mode=0
 ```
 
 | 字段 | 含义 |
@@ -97,6 +97,7 @@ state=2 target_rpm=0 target_angle=117.4 actual_angle=117.4 rpm=0 target_current=
 | `target_current` | 下发给电机的电流码（±16384 对应 ±3 A） |
 | `fault` | 位标志：`0x1` 遥控失联、`0x2` 电机反馈丢失、`0x4` 过温、`0x8` 急停 |
 | `remote_control` | 遥控帧是否有效（200 ms 超时） |
+| `motor_online` | 电机反馈是否新鲜（100 ms 内有 0x205 反馈） |
 
 `mode` 只在 RUN 时更新；IDLE/FAULT 下拨右拨杆不会改变它。
 
@@ -573,7 +574,7 @@ build_test.bat
    - 是否振荡：`target_current` / `rpm` 是否来回变号
    - 电流是否饱和：`target_current` 是否长时间顶在 ±2000
 6. **参数对比**：基线 `kp_pos=3, ki_pos=0`；试 `kp_pos=6`；如有静差再加 `ki_pos=0.2~0.5`。每组记一条 TEST_LOG，别把没测的参数写进结论。
-7. **速度环**：同样方法在速度模式做 ±100 rpm 阶跃，验证 `kp_speed=6, ki_speed=0.1, kd_speed=0.1`（看上升时间/超调/是否振荡）。
+7. **速度环**：速度模式（右拨杆上，确认 `mode=0`）做目标 ±50、±100 rpm，每个台阶保持 2 s；记录 `target_rpm` / `rpm` / `target_current`，算稳态误差、上升时间、超调、调节时间；有振荡先减小 kp/kd，有静差再考虑 ki。当前基线 `kp_speed=6, ki_speed=0.1, kd_speed=0.1`，每次只改一个参数并记一条 TEST_LOG。
 
 > 安全：电机空转固定好，先 ±20°；异常时左拨杆回下或右拨杆拨到下（急停）。
 
@@ -586,6 +587,16 @@ build_test.bat
 - **单电机/单指令源**：CAN 多电机结构支持但主循环只挂 motor1；`app_cmd` 只有遥控；
 - **CubeMX 参数易被重置**：每次 Generate 后按 9.6 检查；
 - **ch2/左拨杆的“非标准”行为**属于这台遥控器个体，换设备需重新实测（用临时串口打印 b5/ch，然后删掉）。
+
+### 10.5 考核要求对照
+
+| 考核要求 | 实现位置 | 当前状态 |
+|---|---|---|
+| 遥控摇杆控制目标转速，PID + 电机驱动闭环 | `app_cmd`（ch3→target_rpm）→ `app_control`（速度模式→out.target_rpm）→ PIDTask 速度环 → `GM6020_SetCurrent` → CANTxTask 发 0x1FE | 代码路径完整；**实机目标转速闭环待电机验证** |
+| 拨杆切换使能，未使能时摇杆误操作不启动 | 左拨杆 sw[1]=1 使能；`app_control` 上升沿启动；非 RUN 时 `pid_enable=false`、PIDTask 给 0 | 主机测试覆盖；实机拨杆/LED 已验证过 |
+| 遥控断联/电机反馈超时停止原运动指令并安全处理 | RemoteTask 200 ms 超时；电机反馈 100 ms 超时 → FAULT；PIDTask 非 RUN 给 0 电流；CANTxTask 持续发 0 | 逻辑和主机测试有；完整实机复测待电机 |
+| LED 指示初始化/正常运行/失联或故障 | `LED_BUZZERTask`：INIT 黄闪、IDLE 橙、RUN 速度青/位置紫、FAULT 红闪 | 已上板观察过 |
+| 串口观察目标转速/实际转速/控制输出/在线情况 | TelemetryTask：`target_rpm`、`rpm`、`target_current`、`motor_online`、`remote_control`、`fault`、`mode` | 已补齐 `motor_online`；5 Hz |
 
 ---
 

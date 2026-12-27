@@ -10,7 +10,7 @@
 #define APP_RC_SPEED_CH      3     //速度模式 左摇杆上下
 #endif
 #ifndef APP_RC_ANGLE_CH
-#define APP_RC_ANGLE_CH      3     //位置模式 左摇杆上下(ch2右边只到1172用这轴)
+#define APP_RC_ANGLE_CH      3     //位置模式 左摇杆上下
 #endif
 
 //左拨杆使能 实测上/中=1 下=0 用1使能
