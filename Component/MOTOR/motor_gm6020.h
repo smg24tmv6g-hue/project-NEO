@@ -1,0 +1,8 @@
+//
+// Created by 23146 on 2026/12/27.
+//
+
+#ifndef PROJECTNEO_MOTOR_GM6020_H
+#define PROJECTNEO_MOTOR_GM6020_H
+
+#endif //PROJECTNEO_MOTOR_GM6020_H

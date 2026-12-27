@@ -1,7 +1,7 @@
 //
 // Created by 23146 on 2026/11/20.
 //
-#include "../../Application/main/main.h"
+#include "main.h"
 #include "bsp_imu.h"
 #include "stdio.h"
 //CS控制层

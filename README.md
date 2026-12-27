@@ -106,8 +106,8 @@ state=2 target_rpm=0 target_angle=117.4 actual_angle=117.4 rpm=0 target_current=
 ## 2. 目录与分层
 
 ```
-Core/                 CubeMX 生成：时钟/外设/RTOS/中断（freertos.c、stm32h7xx_it.c 等）
-Application/main/     应用入口 main.c/main.h 与任务体（从 Core 移出，CubeMX 生成时保留用户区）
+Core/                 CubeMX 生成：入口 main.c、时钟/外设/RTOS/中断（freertos.c、stm32h7xx_it.c 等）
+Application/app_tasks/ 任务入口实现（CubeMX 任务入口设为 As external）与初始化接口
 Application/app_control/ 状态机/安全策略(app_control)、遥控→统一指令适配(app_cmd)
 BSP/                  板级驱动：uart / can / imu / led / buzzer
 Component/            纯逻辑组件：REMOTE / GM6020 / PID / ATTITUDE / ENCODE_WS2812（各带 CMakeLists）
@@ -413,7 +413,7 @@ pid_init(&pid_position, 3.0f, 0.0f, 0.0f, -100.0f, 100.0f, -20.0f, 20.0f);
 | 位置目标 | 参考角 + 相对 ±80° | 绝对角度限幅在当前位置 152° 时会瞬间跳到 80°（无扰失效） |
 | 输入源 | `app_cmd` 适配层 | 换手柄/上位机要改状态机和 PID |
 | 拨杆映射 | 按实测值写死并单测 | 常见资料与本机相反，写错时要上板才发现 |
-| CubeMX | 关键队列在 USER CODE 手动创建 | CubeMX 重新生成会把 Item Size 等重置 |
+| CubeMX | 遥控队列由 CubeMX 生成，CAN 队列在 `app_init_rtos()` 手动创建 | CubeMX 重新生成会把 Item Size 等重置 |
 
 ### 8.4 与实验室框架的取舍
 
@@ -428,6 +428,8 @@ pid_init(&pid_position, 3.0f, 0.0f, 0.0f, -100.0f, 100.0f, -20.0f, 20.0f);
 
 **这里的原则**：借“组件独立、公共接口、CMake 复用、主机测试”，不复制 C++/submodule 等具体形式。框架的“自己的设计”是：**C11 轻量、可主机测试、以输入适配层和 CMake target 作为扩展边界**。
 
+当前实验室的 [RM_Framework_H723](https://github.com/TGURM304/RM_Framework_H723) 还采用 CubeMX 的 `As weak`/`As external` 任务入口：任务函数在 App 层实现，入口层只保留 CubeMX 生成的创建代码。本项目现在也把任务入口改为 `As external`，任务实现放到 `Application/app_tasks/`，暂不照搬它的 C++ 类体系。
+
 ### 8.5 当前已知边界
 
 这些是**有意的取舍/暂未做的抽象**，不是假装已经支持：
@@ -437,7 +439,7 @@ pid_init(&pid_position, 3.0f, 0.0f, 0.0f, -100.0f, 100.0f, -20.0f, 20.0f);
 - 固件根 CMake 仍直接编译组件源文件，没改成链接组件 target；`projectneo::*` target 目前由主机测试使用，外部工程也可以使用；
 - 遥控映射按本机实测写死（本机遥控器有硬件异常，见 6.3）；换标准遥控器需要同时改 `app_cmd`、校验规则和测试；
 - 主机测试只覆盖逻辑，不等同于实机上电/电机验证；实机验证方法见 10.2/10.3；
-- 当前应用任务体仍在 `Application/main/main.c`（从 Core 移出），没有再做单独的 task 框架/调度抽象。
+- 任务入口已设为 CubeMX 的 `As external`，任务体集中在 `Application/app_tasks/app_tasks.c`；尚未拆出独立的 demo/电机接口，也还没引入 `app_sys_task/app_sys_ready` 这样的系统任务同步。
 
 ---
 
@@ -445,7 +447,7 @@ pid_init(&pid_position, 3.0f, 0.0f, 0.0f, -100.0f, 100.0f, -20.0f, 20.0f);
 
 ### 9.1 加一台 GM6020
 
-1. 在 `Application/main/main.c` 的 `USER CODE 0` 加 `GM6020_t motor2;`，初始化调用 `GM6020_Init(&motor2, 2)`；
+1. 在 `Application/app_tasks/app_tasks.c` 加 `static GM6020_t motor2;`，初始化调用 `GM6020_Init(&motor2, 2)`；
 2. `CANTxTask` 的 `motors[]` 数组加 `&motor2`（`PackFrame` 自动按槽位组包）；
 3. `CANRxTask` 对 0x206（id=2）调用 `GM6020_ParseFrame(&motor2, ...)` 并刷新其 `last_rx_tick`；
 4. 需要的话把第二台电机加入控制/fb。

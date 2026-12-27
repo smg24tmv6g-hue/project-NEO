@@ -23,7 +23,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "app_tasks.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -53,11 +53,11 @@ TIM_HandleTypeDef htim12;
 UART_HandleTypeDef huart5;
 UART_HandleTypeDef huart1;
 
-/* Definitions for TelemetryTask */
-osThreadId_t TelemetryTaskHandle;
-const osThreadAttr_t TelemetryTask_attributes = {
-  .name = "TelemetryTask",
-  .stack_size = 512 * 4,
+/* Definitions for Task */
+osThreadId_t TaskHandle;
+const osThreadAttr_t Task_attributes = {
+  .name = "Task",
+  .stack_size = 128 * 4,
   .priority = (osPriority_t) osPriorityLow,
 };
 /* Definitions for LED_BUZZERTask */
@@ -102,6 +102,13 @@ const osThreadAttr_t RemoteTask_attributes = {
   .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityHigh,
 };
+/* Definitions for TelemetryeTask */
+osThreadId_t TelemetryeTaskHandle;
+const osThreadAttr_t TelemetryeTask_attributes = {
+  .name = "TelemetryeTask",
+  .stack_size = 512 * 4,
+  .priority = (osPriority_t) osPriorityLow,
+};
 /* Definitions for remote_rxQueue */
 osMessageQueueId_t remote_rxQueueHandle;
 const osMessageQueueAttr_t remote_rxQueue_attributes = {
@@ -121,13 +128,14 @@ static void MX_SPI6_Init(void);
 static void MX_SPI2_Init(void);
 static void MX_FDCAN1_Init(void);
 static void MX_UART5_Init(void);
-void StartTelemetryTask(void *argument);
-void StartLED_BUZZERTask(void *argument);
-void StartPIDTask(void *argument);
-void CANTxStartTask(void *argument);
-void CANRxStartTask(void *argument);
-void StartATTITUDETask(void *argument);
-void RemoteStartTask(void *argument);
+void StartTask(void *argument);
+extern void StartLED_BUZZERTask(void *argument);
+extern void StartPIDTask(void *argument);
+extern void CANTxStartTask(void *argument);
+extern void CANRxStartTask(void *argument);
+extern void StartATTITUDETask(void *argument);
+extern void RemoteStartTask(void *argument);
+extern void StartTelemetryTask(void *argument);
 
 /* USER CODE BEGIN PFP */
 
@@ -177,7 +185,7 @@ int main(void)
   MX_FDCAN1_Init();
   MX_UART5_Init();
   /* USER CODE BEGIN 2 */
-
+  app_init_hw();
   /* USER CODE END 2 */
 
   /* Init scheduler */
@@ -200,12 +208,12 @@ int main(void)
   remote_rxQueueHandle = osMessageQueueNew (8, 18, &remote_rxQueue_attributes);
 
   /* USER CODE BEGIN RTOS_QUEUES */
-  /* add queues, ... */
+  app_init_rtos();
   /* USER CODE END RTOS_QUEUES */
 
   /* Create the thread(s) */
-  /* creation of TelemetryTask */
-  TelemetryTaskHandle = osThreadNew(StartTelemetryTask, NULL, &TelemetryTask_attributes);
+  /* creation of Task */
+  TaskHandle = osThreadNew(StartTask, NULL, &Task_attributes);
 
   /* creation of LED_BUZZERTask */
   LED_BUZZERTaskHandle = osThreadNew(StartLED_BUZZERTask, NULL, &LED_BUZZERTask_attributes);
@@ -224,6 +232,9 @@ int main(void)
 
   /* creation of RemoteTask */
   RemoteTaskHandle = osThreadNew(RemoteStartTask, NULL, &RemoteTask_attributes);
+
+  /* creation of TelemetryeTask */
+  TelemetryeTaskHandle = osThreadNew(StartTelemetryTask, NULL, &TelemetryeTask_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
@@ -661,14 +672,14 @@ static void MX_GPIO_Init(void)
 
 /* USER CODE END 4 */
 
-/* USER CODE BEGIN Header_StartTelemetryTask */
+/* USER CODE BEGIN Header_StartTask */
 /**
-  * @brief  Function implementing the TelemetryTask thread.
+  * @brief  Function implementing the Task thread.
   * @param  argument: Not used
   * @retval None
   */
-/* USER CODE END Header_StartTelemetryTask */
-void StartTelemetryTask(void *argument)
+/* USER CODE END Header_StartTask */
+void StartTask(void *argument)
 {
   /* USER CODE BEGIN 5 */
   /* Infinite loop */
@@ -677,114 +688,6 @@ void StartTelemetryTask(void *argument)
     osDelay(1);
   }
   /* USER CODE END 5 */
-}
-
-/* USER CODE BEGIN Header_StartLED_BUZZERTask */
-/**
-* @brief Function implementing the LED_BUZZERTask thread.
-* @param argument: Not used
-* @retval None
-*/
-/* USER CODE END Header_StartLED_BUZZERTask */
-void StartLED_BUZZERTask(void *argument)
-{
-  /* USER CODE BEGIN StartLED_BUZZERTask */
-  /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
-  /* USER CODE END StartLED_BUZZERTask */
-}
-
-/* USER CODE BEGIN Header_StartPIDTask */
-/**
-* @brief Function implementing the PIDTask thread.
-* @param argument: Not used
-* @retval None
-*/
-/* USER CODE END Header_StartPIDTask */
-void StartPIDTask(void *argument)
-{
-  /* USER CODE BEGIN StartPIDTask */
-  /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
-  /* USER CODE END StartPIDTask */
-}
-
-/* USER CODE BEGIN Header_CANTxStartTask */
-/**
-* @brief Function implementing the CANTxTask thread.
-* @param argument: Not used
-* @retval None
-*/
-/* USER CODE END Header_CANTxStartTask */
-void CANTxStartTask(void *argument)
-{
-  /* USER CODE BEGIN CANTxStartTask */
-  /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
-  /* USER CODE END CANTxStartTask */
-}
-
-/* USER CODE BEGIN Header_CANRxStartTask */
-/**
-* @brief Function implementing the CANRxTask thread.
-* @param argument: Not used
-* @retval None
-*/
-/* USER CODE END Header_CANRxStartTask */
-void CANRxStartTask(void *argument)
-{
-  /* USER CODE BEGIN CANRxStartTask */
-  /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
-  /* USER CODE END CANRxStartTask */
-}
-
-/* USER CODE BEGIN Header_StartATTITUDETask */
-/**
-* @brief Function implementing the ATTITUDETask thread.
-* @param argument: Not used
-* @retval None
-*/
-/* USER CODE END Header_StartATTITUDETask */
-void StartATTITUDETask(void *argument)
-{
-  /* USER CODE BEGIN StartATTITUDETask */
-  /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
-  /* USER CODE END StartATTITUDETask */
-}
-
-/* USER CODE BEGIN Header_RemoteStartTask */
-/**
-* @brief Function implementing the RemoteTask thread.
-* @param argument: Not used
-* @retval None
-*/
-/* USER CODE END Header_RemoteStartTask */
-void RemoteStartTask(void *argument)
-{
-  /* USER CODE BEGIN RemoteStartTask */
-  /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
-  /* USER CODE END RemoteStartTask */
 }
 
  /* MPU Configuration */

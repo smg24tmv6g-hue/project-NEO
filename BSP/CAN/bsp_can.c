@@ -2,7 +2,7 @@
 // Created by 23146 on 2026/11/19.
 //
 #include "bsp_can.h"
-#include "../../Application/main/main.h"
+#include "main.h"
 #include <stddef.h>
 
 extern FDCAN_HandleTypeDef hfdcan1;

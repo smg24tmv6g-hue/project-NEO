@@ -59,6 +59,8 @@ add_executable(${CMAKE_PROJECT_NAME}
         Application/app_control/app_control.h
         Application/app_control/app_cmd.c
         Application/app_control/app_cmd.h
+        Application/app_tasks/app_tasks.c
+        Application/app_tasks/app_tasks.h
 )
 
 # Add STM32CubeMX generated sources
@@ -88,7 +90,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
         Application
-        Application/main
+        Application/app_tasks
         BSP/LED
         BSP/UART
         BSP/IMU

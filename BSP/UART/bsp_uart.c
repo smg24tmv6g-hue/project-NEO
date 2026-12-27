@@ -4,7 +4,7 @@
 #include "bsp_uart.h"
 #include <string.h>
 #include <stddef.h>
-#include "../../Application/main/main.h"
+#include "main.h"
 #include "cmsis_os2.h"
 #include "stdarg.h"
 #include "remote.h"
