@@ -3,8 +3,8 @@
 //
 // Created by 23146 on 2026/11/7.
 //
-#define WS2812_BIT0 0xC0u//n=2自己推出来的
-#define WS2812_BIT1 0xF0u//n=4自己推出来的
+#define WS2812_BIT0 0xC0u//n=2
+#define WS2812_BIT1 0xF0u//n=4
 
 void ws2812_encode(uint8_t g, uint8_t r, uint8_t b, uint8_t out[24])
 {

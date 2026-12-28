@@ -2,24 +2,22 @@
 // Created by 23146 on 2026/11/10.
 //
 #include "bsp_uart.h"
-#include <string.h>
 #include <stddef.h>
 #include "main.h"
 #include "cmsis_os2.h"
 #include "stdarg.h"
-#include "remote.h"
 #define BSP_UART_HANDLE (&huart1)
 #define BSP_UART_TIMEOUT 100
 #define BSP_UART_RX_SIZE 128
 #define BSP_UART_RX_SIZE_MASK (BSP_UART_RX_SIZE - 1)
 
-
 extern UART_HandleTypeDef huart1;
-extern UART_HandleTypeDef huart5;//遥控器信号接收
-extern osMessageQueueId_t remote_rxQueueHandle;
+extern UART_HandleTypeDef huart5;
 static osMutexId_t uart_mutex=NULL;
-static uint8_t uart5_buf[REMOTE_FRAME_LEN];
-
+static uint8_t *uart5_rx_buf;
+static uint16_t uart5_rx_len;
+static bsp_uart_rx_fn uart5_rx_cb;
+static void *uart5_rx_ctx;
 
 typedef struct {
     uint8_t rx_byte;
@@ -74,10 +72,12 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {//弱定义函数 需�
         HAL_UART_Receive_IT(BSP_UART_HANDLE, &uart1_data.rx_byte, 1);
     }
     else if (huart->Instance == UART5) {
-        Remote_Msg_t msg;
-        memcpy(msg.data,uart5_buf,REMOTE_FRAME_LEN);//内存拷贝 将uart5_buf里的字节拷贝到msg.data里面供remote发送
-        (void)osMessageQueuePut(remote_rxQueueHandle,&msg,0,0);
-        (void)HAL_UART_Receive_IT(&huart5,uart5_buf,REMOTE_FRAME_LEN);//重新挂起中断接收
+        if (uart5_rx_cb!=NULL) {
+            uart5_rx_cb(uart5_rx_buf,uart5_rx_len,uart5_rx_ctx);
+        }
+        if (uart5_rx_buf!=NULL) {
+            (void)HAL_UART_Receive_IT(&huart5,uart5_rx_buf,uart5_rx_len);
+        }
     }
 }
 
@@ -115,17 +115,21 @@ int bsp_uart_printf(const char * format, ...) {
     return bsp_uart_send((const uint8_t*)buf,(uint16_t) n);
 }//代替__io_putchar调用bsp_uart_send,避免字符串被截断
 
-void bsp_uart5_start(void)
-{
-    (void)HAL_UART_Receive_IT(&huart5,uart5_buf,REMOTE_FRAME_LEN);
-}
-
-volatile uint32_t g_uart5_err = 0;//任务打印 中断禁止用printf()否则延长中断时长
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
     if (huart->Instance == UART5) {
-        g_uart5_err = huart->ErrorCode;//记录错误类型
-        huart->ErrorCode = HAL_UART_ERROR_NONE;//清除错误类型
-        (void)HAL_UART_Receive_IT(&huart5, uart5_buf, REMOTE_FRAME_LEN);//重新挂中断接收
+        huart->ErrorCode = HAL_UART_ERROR_NONE;
+        if (uart5_rx_buf!=NULL) {
+            (void)HAL_UART_Receive_IT(&huart5,uart5_rx_buf,uart5_rx_len);
+        }
     }
+}
+
+int bsp_uart5_start_rx(uint8_t *buf,uint16_t len,bsp_uart_rx_fn cb,void *ctx) {
+    if (buf==NULL || len==0 || cb==NULL) return -1;
+    uart5_rx_buf=buf;
+    uart5_rx_len=len;
+    uart5_rx_cb=cb;
+    uart5_rx_ctx=ctx;
+    return (HAL_UART_Receive_IT(&huart5,buf,len)==HAL_OK)?0:-2;
 }

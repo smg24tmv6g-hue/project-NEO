@@ -67,10 +67,10 @@ const osThreadAttr_t LED_BUZZERTask_attributes = {
   .stack_size = 256 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
-/* Definitions for PIDTask */
-osThreadId_t PIDTaskHandle;
-const osThreadAttr_t PIDTask_attributes = {
-  .name = "PIDTask",
+/* Definitions for MotorTask */
+osThreadId_t MotorTaskHandle;
+const osThreadAttr_t MotorTask_attributes = {
+  .name = "MotorTask",
   .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityAboveNormal,
 };
@@ -130,7 +130,7 @@ static void MX_FDCAN1_Init(void);
 static void MX_UART5_Init(void);
 void StartTask(void *argument);
 extern void StartLED_BUZZERTask(void *argument);
-extern void StartPIDTask(void *argument);
+extern void StartMotorTask(void *argument);
 extern void CANTxStartTask(void *argument);
 extern void CANRxStartTask(void *argument);
 extern void StartATTITUDETask(void *argument);
@@ -218,8 +218,8 @@ int main(void)
   /* creation of LED_BUZZERTask */
   LED_BUZZERTaskHandle = osThreadNew(StartLED_BUZZERTask, NULL, &LED_BUZZERTask_attributes);
 
-  /* creation of PIDTask */
-  PIDTaskHandle = osThreadNew(StartPIDTask, NULL, &PIDTask_attributes);
+  /* creation of MotorTask */
+  MotorTaskHandle = osThreadNew(StartMotorTask, NULL, &MotorTask_attributes);
 
   /* creation of CANTxTask */
   CANTxTaskHandle = osThreadNew(CANTxStartTask, NULL, &CANTxTask_attributes);

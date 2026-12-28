@@ -149,7 +149,7 @@
 - 理解：框架文档、模块职责表与接口约定和代码同样重要
 ## 2026-12-15 模式/急停/软限位与状态机单测
 - 方式：s2 拨杆 1=速度 2=位置 3=急停；app_control 增加 APP_MODE_SPEED/POSITION/ESTOP、APP_FAULT_ESTOP 位、软限位 ±80°、无扰切换（进入 RUN 或切位置时 target_angle=当前角度）；app_cmd 做 s2 映射
-- 结果：状态机测试 25 → 51 条；五套主机测试合计 130 条全过；固件编译通过
+- 结果：状态机测试 25增加到51 条；五套主机测试合计 130 条全过；固件编译通过
 - 教训1：状态迁移完成后才输出状态，否则 out.state 是旧值
 - 教训2：无扰捕获只能发生在“刚进入 RUN 或刚切模式”的一拍，每拍都覆盖会导致位置模式不动
 - 教训3：急停既要进 FAULT 又要写 fault_reason 位；FAULT 锁存，必须 s1 重新上升沿才恢复
@@ -221,3 +221,13 @@
 - 核对：速度模式链路（ch3 → target_rpm → app_control → pid_speed → GM6020 → 0x1FE）代码完整；缺的是电机实机验证；使能、失联、急停、LED、串口逻辑都有
 - 结果：固件 0 warning（FLASH 85944B）；CTest 7/7；build_test.bat 178/178
 - 欠账：电机到位后做速度环 ±50/±100 rpm 阶跃、断联和反馈超时实机复测
+## 2026-12-29 框架调整 / 职责细分
+- 方式：固件干净构建 + 主机单测 + 只接板子；没有电机和遥控接收机
+- 电机：CANTx/CANRx 走 motor_tx_all / motor_rx_all，PID 输出换算成标幺电流；PIDTask 改名 MotorTask；新增 motor 主机测试 31 条
+- 安全：app_control 的故障检测、使能上升沿、FAULT 锁存抽到 app_safety；app_control 只留速度/位置示例；新增 app_safety 测试 25 条，原 app_control 56 条保留
+- 底层：BSP 只留 SPI、CAN、UART、PWM、GPIO、TIME；BMI088、LED、蜂鸣器、遥控接收移到 Module；删掉旧 BSP/IMU、BSP/LED、BSP/BUZZER
+- 修 BMI088：软复位后先 dummy read，再写 PWR_CTRL=0x04、PWR_CONF=0x00；之前先写 PWR_CONF 导致 acc 一直 suspend
+- 上板：acc id 0x1E、gyro id 0x0F，量程和寄存器都正常，acc 和 gyro 数据随板子姿态变化；LED、蜂鸣器行为与拆分前一致；没有遥控和电机时 state=3、fault=0x3 正常
+- 结果：固件 0 warning（FLASH 87800B）；CTest 9/9；build_test.bat 234/234
+- 教训：BSP 只管总线，具体器件放 Module；BMI088 软复位后不能直接写配置；模块搬完要确认原来的输出行为不变
+- 欠账：UART/Remote 中断接收和速度环还没有实物验证；README 还没按新结构同步

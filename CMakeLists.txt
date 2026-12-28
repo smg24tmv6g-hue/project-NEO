@@ -37,24 +37,40 @@ add_executable(${CMAKE_PROJECT_NAME}
         Component/ENCODE_WS2812/ws2812_encode.c
         BSP/UART/bsp_uart.h
         BSP/UART/bsp_uart.c
-        BSP/LED/bsp_led.h
-        BSP/LED/bsp_led.c
-        BSP/BUZZER/bsp_buzzer.h
-        BSP/BUZZER/bsp_buzzer.c
+        BSP/PWM/bsp_pwm.h
+        BSP/PWM/bsp_pwm.c
         BSP/CAN/bsp_can.h
         BSP/CAN/bsp_can.c
-        BSP/IMU/bsp_imu.h
-        BSP/IMU/bsp_imu.c
+        BSP/SPI/bsp_spi.h
+        BSP/SPI/bsp_spi.c
+        BSP/GPIO/bsp_gpio.h
+        BSP/GPIO/bsp_gpio.c
+        BSP/TIME/bsp_time.h
+        BSP/TIME/bsp_time.c
+        Module/BMI088/bmi088.h
+        Module/BMI088/bmi088.c
+        Module/BUZZER/buzzer.h
+        Module/BUZZER/buzzer.c
+        Module/LED/led.h
+        Module/LED/led.c
+        Module/REMOTE_UART/remote_uart.h
+        Module/REMOTE_UART/remote_uart.c
         Core/Inc/FreeRTOSConfig.h
         Core/Src/freertos.c
         Component/Algorithm/PID/pid.h
         Component/Algorithm/PID/pid.c
         Component/GM6020/gm6020.h
         Component/GM6020/gm6020.c
+        Component/MOTOR/motor.h
+        Component/MOTOR/motor.c
+        Component/MOTOR/motor_gm6020.h
+        Component/MOTOR/motor_gm6020.c
         Component/Algorithm/ATTITUDE/attitude.c
         Component/Algorithm/ATTITUDE/attitude.h
         Component/REMOTE/remote.h
         Component/REMOTE/remote.c
+        Application/app_safety/app_safety.c
+        Application/app_safety/app_safety.h
         Application/app_control/app_control.c
         Application/app_control/app_control.h
         Application/app_control/app_cmd.c
@@ -75,10 +91,15 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
         Component/ENCODE_WS2812/ws2812_encode.c
-        BSP/LED/bsp_led.c
+        BSP/PWM/bsp_pwm.c
         BSP/UART/bsp_uart.c
-        BSP/BUZZER/bsp_buzzer.c
-        BSP/IMU/bsp_imu.c
+        BSP/SPI/bsp_spi.c
+        BSP/GPIO/bsp_gpio.c
+        BSP/TIME/bsp_time.c
+        Module/BMI088/bmi088.c
+        Module/BUZZER/buzzer.c
+        Module/LED/led.c
+        Module/REMOTE_UART/remote_uart.c
         BSP/CAN/bsp_can.c
         Core/Src/freertos.c
         Component/Algorithm/PID/pid.c
@@ -91,17 +112,24 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
         Application
         Application/app_tasks
-        BSP/LED
         BSP/UART
-        BSP/IMU
+        BSP/PWM
+        BSP/SPI
+        BSP/GPIO
+        BSP/TIME
+        Module/BMI088
         BSP/CAN
-        BSP/BUZZER
+        Module/BUZZER
+        Module/LED
+        Module/REMOTE_UART
         Component/ENCODE_WS2812
         Core/Inc
         Component/Algorithm/PID
         Component/Algorithm/ATTITUDE
         Component/GM6020
+        Component/MOTOR
         Component/REMOTE
+        Application/app_safety
         Application/app_control
 )
 

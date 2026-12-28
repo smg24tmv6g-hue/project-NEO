@@ -1,0 +1,4 @@
+add_library(projectneo_app_safety STATIC app_safety.c)
+add_library(projectneo::app_safety ALIAS projectneo_app_safety)
+target_include_directories(projectneo_app_safety PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(projectneo_app_safety PUBLIC c_std_11)

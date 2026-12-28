@@ -5,6 +5,7 @@
 #include "motor.h"
 
 
+
 int motor_set_current(motor_t *m,float current_pu) {
     if (m==NULL || m->ops==NULL || m->ops->set_current==NULL) {
         return -1;
@@ -22,11 +23,33 @@ int motor_on_can_rx(motor_t *m,uint32_t can_id,const uint8_t *data,uint8_t len) 
 }
 
 int motor_tx_all(motor_t *const motors[], uint8_t count, motor_send_fn send, void *ctx) {
+    if (motors==NULL || send==NULL || count==0 || count>MOTOR_MAX_MOTORS) return -1;
+    bool handled[MOTOR_MAX_MOTORS]={false};
 
+    for (uint8_t i=0;i<count;i++) {
+        if (handled[i]==true)continue;
+        if (motors[i]==NULL || motors[i]->ops==NULL) continue;
+        const motor_operations_t *ops=motors[i]->ops;
+        motor_t *motor_group[MOTOR_MAX_MOTORS]={NULL};
+        uint8_t motor_group_count=0;
+
+        for (uint8_t j=0;j<count;j++) {
+            if (handled[j]==false && motors[j]!=NULL && motors[j]->ops==ops) {
+                motor_group[motor_group_count++]=motors[j];
+                handled[j]=true;
+            }
+        }
+        if (ops->tx_group!=NULL) {
+            int ret=ops->tx_group(motor_group,motor_group_count,send,ctx);
+            if (ret<0) return ret;
+        }
+    }
+    return 0;
 }
 
 int motor_rx_all(motor_t *const motors[], uint8_t count, uint32_t can_id, const uint8_t *data, uint8_t len) {
-    if (motors==NULL || data==NULL || count==0 || count>MOTOR_MAX_MOTORS) return -1;
+    if (motors==NULL || data==NULL) return -1;
+    if (count==0 || count>MOTOR_MAX_MOTORS) return -1;
     int hits=0;
     for (int i=0;i<count;i++) {
         if (motors[i]!=NULL) {

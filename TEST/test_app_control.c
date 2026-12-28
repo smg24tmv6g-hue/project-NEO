@@ -52,7 +52,7 @@ static void test_power_on(void)
     set_ok(&cmd, &fb);
 
     step(&ac, &cmd, &fb, &out);
-    check_int("power-on: state=IDLE",   ac.state, APP_IDLE);
+    check_int("power-on: state=IDLE",   ac.safety.state, APP_IDLE);
     check_int("power-on: out state",    out.state, APP_IDLE);
     check_int("power-on: pid_enable",   out.pid_enable, false);
     check_close("power-on: target=0",   out.target_rpm, 0.0f);
@@ -68,7 +68,7 @@ static void test_no_start_without_edge(void)
     step(&ac, &cmd, &fb, &out);
     step(&ac, &cmd, &fb, &out);
 
-    check_int("no edge: stays IDLE", ac.state, APP_IDLE);
+    check_int("no edge: stays IDLE", ac.safety.state, APP_IDLE);
     check_int("no edge: pid off",    out.pid_enable, false);
 }
 
@@ -82,7 +82,7 @@ static void test_enable_edge_starts(void)
     cmd.enable = true;
     step(&ac, &cmd, &fb, &out);
 
-    check_int("edge: state=RUN",   ac.state, APP_RUN);
+    check_int("edge: state=RUN",   ac.safety.state, APP_RUN);
     check_int("edge: out state",   out.state, APP_RUN);
     check_int("edge: pid on",      out.pid_enable, true);
     check_close("edge: target",    out.target_rpm, 100.0f);
@@ -97,7 +97,7 @@ static void test_release_stops(void)
     cmd.enable = true;  step(&ac, &cmd, &fb, &out);
     cmd.enable = false; step(&ac, &cmd, &fb, &out);
 
-    check_int("release: state=IDLE", ac.state, APP_IDLE);
+    check_int("release: state=IDLE", ac.safety.state, APP_IDLE);
     check_int("release: pid off",    out.pid_enable, false);
     check_close("release: target=0", out.target_rpm, 0.0f);
 }
@@ -113,7 +113,7 @@ static void test_cmd_lost_fault(void)
     cmd.alive = false;
     step(&ac, &cmd, &fb, &out);
 
-    check_int("cmd lost: state=FAULT", ac.state, APP_FAULT);
+    check_int("cmd lost: state=FAULT", ac.safety.state, APP_FAULT);
     check_int("cmd lost: reason bit",  (out.fault_reason & APP_FAULT_CMD_LOST) != 0, 1);
     check_int("cmd lost: pid off",     out.pid_enable, false);
     check_close("cmd lost: target=0",  out.target_rpm, 0.0f);
@@ -130,7 +130,7 @@ static void test_motor_lost_fault(void)
     fb.motor_online = false;
     step(&ac, &cmd, &fb, &out);
 
-    check_int("motor lost: state=FAULT", ac.state, APP_FAULT);
+    check_int("motor lost: state=FAULT", ac.safety.state, APP_FAULT);
     check_int("motor lost: reason bit",  (out.fault_reason & APP_FAULT_MOTOR_LOST) != 0, 1);
 }
 
@@ -144,7 +144,7 @@ static void test_over_temp_fault(void)
     step(&ac, &cmd, &fb, &out);
     step(&ac, &cmd, &fb, &out);
 
-    check_int("over temp: state=FAULT", ac.state, APP_FAULT);
+    check_int("over temp: state=FAULT", ac.safety.state, APP_FAULT);
     check_int("over temp: reason bit",  (out.fault_reason & APP_FAULT_OVER_TEMP) != 0, 1);
 }
 
@@ -161,7 +161,7 @@ static void test_fault_latched(void)
     step(&ac, &cmd, &fb, &out);
     step(&ac, &cmd, &fb, &out);
 
-    check_int("latched: stays FAULT", ac.state, APP_FAULT);
+    check_int("latched: stays FAULT", ac.safety.state, APP_FAULT);
     check_int("latched: pid off",     out.pid_enable, false);
 }
 
@@ -178,7 +178,7 @@ static void test_fault_recover(void)
     cmd.enable = false; step(&ac, &cmd, &fb, &out);
     cmd.enable = true;  step(&ac, &cmd, &fb, &out);
 
-    check_int("recover: state=RUN", ac.state, APP_RUN);
+    check_int("recover: state=RUN", ac.safety.state, APP_RUN);
     check_int("recover: pid on",    out.pid_enable, true);
 }
 
@@ -191,7 +191,7 @@ static void test_estop_in_run(void)
     cmd.mode = APP_MODE_ESTOP;
     step(&ac, &cmd, &fb, &out);
 
-    check_int("estop run: state=FAULT", ac.state, APP_FAULT);
+    check_int("estop run: state=FAULT", ac.safety.state, APP_FAULT);
     check_int("estop run: fault bit", (out.fault_reason & APP_FAULT_ESTOP) != 0, 1);
     check_int("estop run: pid off",    out.pid_enable, false);
 }
@@ -205,7 +205,7 @@ static void test_estop_in_idle(void)
     cmd.mode = APP_MODE_ESTOP;
     step(&ac, &cmd, &fb, &out);
 
-    check_int("estop idle: state=FAULT", ac.state, APP_FAULT);
+    check_int("estop idle: state=FAULT", ac.safety.state, APP_FAULT);
     check_int("estop idle: fault bit", (out.fault_reason & APP_FAULT_ESTOP) != 0, 1);
 }
 
@@ -220,7 +220,7 @@ static void test_estop_latched(void)
     step(&ac, &cmd, &fb, &out);
     step(&ac, &cmd, &fb, &out);
 
-    check_int("estop latched: stays FAULT", ac.state, APP_FAULT);
+    check_int("estop latched: stays FAULT", ac.safety.state, APP_FAULT);
     check_int("estop latched: pid off",     out.pid_enable, false);
 }
 
@@ -235,7 +235,7 @@ static void test_estop_recover(void)
     cmd.enable = false; step(&ac, &cmd, &fb, &out);
     cmd.enable = true;  step(&ac, &cmd, &fb, &out);
 
-    check_int("estop recover: state=RUN", ac.state, APP_RUN);
+    check_int("estop recover: state=RUN", ac.safety.state, APP_RUN);
     check_int("estop recover: pid on",    out.pid_enable, true);
 }
 
@@ -288,7 +288,7 @@ static void test_position_enter_run(void)
     cmd.enable       = true;
     step(&ac, &cmd, &fb, &out);
 
-    check_int("enter pos: state=RUN",    ac.state, APP_RUN);
+    check_int("enter pos: state=RUN",    ac.safety.state, APP_RUN);
     check_close("enter pos: target=angle", out.target_angle, 7.5f);
 
     step(&ac, &cmd, &fb, &out);
@@ -331,7 +331,7 @@ static void test_fault_bits_combine(void)
     cmd.alive = false;
     step(&ac, &cmd, &fb, &out);
 
-    check_int("fault combine: state=FAULT", ac.state, APP_FAULT);
+    check_int("fault combine: state=FAULT", ac.safety.state, APP_FAULT);
     check_int("fault combine: bits",
               out.fault_reason & (APP_FAULT_ESTOP | APP_FAULT_CMD_LOST),
               APP_FAULT_ESTOP | APP_FAULT_CMD_LOST);
@@ -365,7 +365,7 @@ static void test_init_estop(void)
     cmd.mode = APP_MODE_ESTOP;
     step(&ac, &cmd, &fb, &out);
 
-    check_int("init estop: state=FAULT", ac.state, APP_FAULT);
+    check_int("init estop: state=FAULT", ac.safety.state, APP_FAULT);
     check_int("init estop: fault bit", (out.fault_reason & APP_FAULT_ESTOP) != 0, 1);
 }
 

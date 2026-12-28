@@ -18,6 +18,7 @@ uint16_t bsp_uart_available(void);
 int  bsp_uart_getc(void);
 int  bsp_uart_printf(const char * format, ...);//替代__io_putchar
 int __io_putchar(int ch);
-void bsp_uart5_start(void);//启动遥控器的接收 在remote_rx队列创建之后调用
-extern volatile uint32_t g_uart5_err;//UART5错误码 任务里打印
+typedef void (*bsp_uart_rx_fn)(const uint8_t *data,uint16_t len,void *ctx);
+
+int bsp_uart5_start_rx(uint8_t *buf,uint16_t len,bsp_uart_rx_fn cb,void *ctx);
 #endif // BSP_UART_H
