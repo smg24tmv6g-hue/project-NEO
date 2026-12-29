@@ -2,7 +2,7 @@
 
 
 #include <stdio.h>
-#include "gm6020.h"
+#include "register_gm6020.h"
 
 static int g_total = 0, g_fail = 0;
 

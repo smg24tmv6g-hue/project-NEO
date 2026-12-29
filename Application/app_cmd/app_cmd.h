@@ -3,7 +3,7 @@
 #define APP_CMD_H
 
 #include "remote.h"
-#include "app_control.h"
+#include "../app_types/app_types.h"
 
 //通道(实测) 0右横 1右纵 2左横 3左纵
 #ifndef APP_RC_SPEED_CH

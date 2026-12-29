@@ -1,7 +1,12 @@
 //
+// Created by 23146 on 2026/12/29.
+//
+
+#include "register_gm6020.h"
+//
 // Created by 23146 on 2026/11/26.
 //
-#include "gm6020.h"
+
 
 void GM6020_Init(GM6020_t *m,uint8_t id) {
     if (m==0) return;

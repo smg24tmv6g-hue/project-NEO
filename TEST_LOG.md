@@ -231,3 +231,11 @@
 - 结果：固件 0 warning（FLASH 87800B）；CTest 9/9；build_test.bat 234/234
 - 教训：BSP 只管总线，具体器件放 Module；BMI088 软复位后不能直接写配置；模块搬完要确认原来的输出行为不变
 - 欠账：UART/Remote 中断接收和速度环还没有实物验证；README 还没按新结构同步
+## 2026-12-29 应用层收口 / MotorTask
+- 方式：固件干净构建 + 主机单测；没有电机和遥控接收机
+- 结构：删除 app_control；速度/位置双模式和 PID 搬进 MotorTask；app_task 只留 MotorTask 和其余服务任务；app_cmd 独立到 Application/app_cmd；公共类型移到 app_types.h
+- 安全：APP_Safety_Step 只由 MotorTask 每轮开头调用；非 RUN 时电流清零并复位 PID；LED 和遥测改读 MotorTask_GetStatus 快照
+- 测试：app_control 的 56 条集成测试随模块删除；保留 app_safety 25 条、app_cmd 32 条等
+- 结果：固件 0 warning（FLASH 88112B）；CTest 8/8；build_test.bat 178/178
+- 上板：接上电机后能正常转动，功能与改动前一致；无遥控/无电机时仍按预期进入 FAULT
+- 欠账：双模式运动的主机测试暂缺；README 还没同步

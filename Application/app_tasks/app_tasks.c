@@ -6,29 +6,23 @@
 #include "led.h"
 #include "buzzer.h"
 #include "bsp_uart.h"
-#include "bmi088.h"
 #include "bsp_can.h"
-#include "pid.h"
-#include "gm6020.h"
-#include "motor.h"
-#include "motor_gm6020.h"
-#include "attitude.h"
+#include "../../Component/MOTOR/Motor/motor.h"
+#include "../../Component/MOTOR/Divers/GM6020/motor_gm6020.h"
+#include "imu.h"
+#include "motor_task.h"
+#include "../app_types/app_types.h"
 #include "remote.h"
 #include "remote_uart.h"
-#include "app_control.h"
-#include "app_cmd.h"
 #include <stdio.h>
 
 extern osMessageQueueId_t remote_rxQueueHandle;
 extern FDCAN_HandleTypeDef hfdcan1;
 
 static volatile uint32_t flag = 0;
-static volatile uint32_t g_last_rx_tick = 0;
 static motor_gm6020_t motor1;
 static motor_t *const motor_list[] = {&motor1.base};
-static volatile int16_t g_target_current_raw = 0;
 static Remote_t g_remote;
-static app_out_t g_app_out;
 
 void app_init_hw(void)
 {
@@ -37,8 +31,7 @@ void app_init_hw(void)
     led_boot();
     led_set(0, 0, 255);
 
-    int imu_ret = bmi088_init();
-    if (imu_ret == 0) imu_ret = bmi088_config();
+    int imu_ret = IMU_Init();
     printf("imu ret=%d\r\n", imu_ret);
     motor_gm6020_init(&motor1, 1);
 }
@@ -56,6 +49,11 @@ void app_init_rtos(void)
     }
 
     Remote_UartStart(remote_rxQueueHandle);
+}
+
+motor_t *App_GetMotor(void)
+{
+    return &motor1.base;
 }
 
 bool Remote_GetData(Remote_t *out)
@@ -89,16 +87,18 @@ void StartTelemetryTask(void *argument)
     for (;;) {
         Remote_t rc;
         bool rc_ok = Remote_GetData(&rc);
-        app_out_t snap;
-        taskENTER_CRITICAL();
-        snap = g_app_out;
-        taskEXIT_CRITICAL();
-        bool motor_online = (HAL_GetTick() - g_last_rx_tick) < 100U;
-        bsp_uart_printf("state=%d target_rpm=%.0f target_angle=%.1f actual_angle=%.1f rpm=%d target_current=%d motor_online=%d fault=0x%lX remote_control=%d mode=%d\r\n",
+        app_motor_status_t snap;
+        MotorTask_GetStatus(&snap);
+        bool motor_online = motor1.base.online && ((HAL_GetTick() - motor1.base.last_rx_tick) < 100U);
+        imu_data_t imu;
+        bool imu_ok = IMU_GetData(&imu);
+        bsp_uart_printf("state=%d target_rpm=%.0f target_angle=%.1f actual_angle=%.1f rpm=%d target_current=%d motor_online=%d fault=0x%lX remote_control=%d mode=%d imu_ok=%d roll=%.1f pitch=%.1f yaw=%.1f\r\n",
                         (int)snap.state, snap.target_rpm, snap.target_angle, motor1.base.feedback.angle_deg,
-                        (int)motor1.base.feedback.speed_rpm, (int)g_target_current_raw,
+                        (int)motor1.base.feedback.speed_rpm, (int)snap.target_current_raw,
                         motor_online ? 1 : 0,
-                        (unsigned long)snap.fault_reason, rc_ok ? 1 : 0, (int)snap.mode);
+                        (unsigned long)snap.fault_reason, rc_ok ? 1 : 0, (int)snap.mode,
+                        imu_ok ? 1 : 0, imu.roll_deg, imu.pitch_deg, imu.yaw_deg);
+        bsp_uart_printf("ch1=%d ch2=%d ch3=%d ch4=%d sw1=%d sw2=%d\r\n",rc.ch[0], rc.ch[1], rc.ch[2], rc.ch[3],rc.sw[0], rc.sw[1]);
         tick += 200U;
         osDelayUntil(tick);
     }
@@ -113,10 +113,8 @@ void StartLED_BUZZERTask(void *argument)
     for (;;) {
         buzzer_tick();
 
-        app_out_t snap;
-        taskENTER_CRITICAL();
-        snap= g_app_out;
-        taskEXIT_CRITICAL();
+        app_motor_status_t snap;
+        MotorTask_GetStatus(&snap);
 
         bool pressed;
         taskENTER_CRITICAL();
@@ -154,67 +152,6 @@ void StartLED_BUZZERTask(void *argument)
     }
 }
 
-void StartMotorTask(void *argument)
-{
-    static pid_ctrl_t pid_speed;
-    static pid_ctrl_t pid_position;
-    static app_control_t g_ac;
-    APP_Control_Init(&g_ac);
-    pid_init(&pid_position, 3.0f, 0.0f, 0.0f, -100.0f, 100.0f, -20.0f, 20.0f);
-    pid_init(&pid_speed, 6.0f, 0.1f, 0.1f, -2000.0f, 2000.0f, -2000.0f, 2000.0f);
-
-    uint32_t tick = osKernelGetTickCount();
-    uint32_t last_tick = 0;
-    tick = (tick / 10U + 1U) * 10U;
-
-    for (;;) {
-        uint32_t now = osKernelGetTickCount();
-        float dt = (last_tick == 0) ? 0.01f : (now - last_tick) / 1000.0f;
-        last_tick = now;
-        if (dt < PID_DT_MIN_S) dt = PID_DT_MIN_S;
-        if (dt > PID_DT_MAX_S) dt = PID_DT_MAX_S;
-
-        Remote_t rc;
-        bool rc_ok = Remote_GetData(&rc);
-        app_cmd_t cmd;
-        App_CmdFromRemote(rc_ok ? &rc : NULL, &cmd);
-
-        app_fb_t fb;
-        fb.rpm = motor1.base.feedback.speed_rpm;
-        fb.angle_deg = motor1.base.feedback.angle_deg;
-        fb.motor_online = (HAL_GetTick() - g_last_rx_tick) < 100U;
-        fb.over_temp = motor1.base.feedback.temperature > 60.0f;
-
-        app_out_t out;
-        APP_Control_Step(&g_ac, &cmd, &fb, dt, &out);
-        taskENTER_CRITICAL();
-        g_app_out = out;
-        taskEXIT_CRITICAL();
-
-        if (out.pid_enable) {
-            float target_speed = out.target_rpm;
-            if (out.mode == APP_MODE_POSITION) {
-                float err = GM6020_AngleDiffDeg(out.target_angle, fb.angle_deg);
-                target_speed = pid_update(&pid_position, err, 0.0f, dt);
-            } else if (out.mode == APP_MODE_SPEED) {
-                target_speed = out.target_rpm;
-                pid_reset(&pid_position);
-            }
-            float u = pid_update(&pid_speed, target_speed, fb.rpm, dt);
-            g_target_current_raw = (int16_t)u;
-            motor_set_current(&motor1.base, u / 16384.0f);
-        } else {
-            g_target_current_raw = 0;
-            motor_set_current(&motor1.base, 0.0f);
-            pid_reset(&pid_position);
-            pid_reset(&pid_speed);
-        }
-
-        tick += 10U;
-        osDelayUntil(tick);
-    }
-}
-
 static int can_send_adapter(uint32_t id, const uint8_t *data,
                             uint8_t len, void *ctx)
 {
@@ -241,7 +178,6 @@ void CANRxStartTask(void *argument)
                              rx_message.data, rx_message.data_len) > 0) {
                 motor1.base.last_rx_tick = HAL_GetTick();
                 motor1.base.online = true;
-                g_last_rx_tick = motor1.base.last_rx_tick;
             }
         }
     }
@@ -249,33 +185,17 @@ void CANRxStartTask(void *argument)
 
 void StartATTITUDETask(void *argument)
 {
-    static attitude_t attitude;
-    attitude_init(&attitude, 2.0f, 0.01f);
     uint32_t tick = osKernelGetTickCount();
     uint32_t last = tick;
 
-    tick =(tick/5U+1U) *5U;
+    tick = (tick / 5U + 1U) * 5U;
     for (;;) {
         uint32_t now = osKernelGetTickCount();
-        float dt =(last==0) ? 0.005 : (now - last) / 1000.0f;
+        float dt = (last == 0) ? 0.005f : (now - last) / 1000.0f;
         last = now;
         if (dt < 0.001f) dt = 0.001f;
         if (dt > 0.05f) dt = 0.05f;
-        float amg[3], gdps[3];
-         static uint32_t dbg=0;
-        if (bmi088_read_scaled(amg, gdps) == 0) {
-            if ((++dbg%100U)==0) {
-                bsp_uart_printf("acc=%.0f %.0f %.0f gyro=%.1f %.1f %.1f\r\n",
-                                amg[0],amg[1],amg[2],gdps[0],gdps[1],gdps[2]);
-            }
-            float ax = amg[0] *0.001f;
-            float ay = amg[1] *0.001f;
-            float az = amg[2] *0.001f;
-            float gx = gdps[0] *IMU_DEG_TO_RAD;
-            float gy = gdps[1] *IMU_DEG_TO_RAD;
-            float gz = gdps[2] *IMU_DEG_TO_RAD;
-            attitude_update(&attitude, gx, gy, gz, ax, ay, az, dt);
-        }
+        (void)IMU_Update(dt);
         tick += 5U;
         osDelayUntil(tick);
     }

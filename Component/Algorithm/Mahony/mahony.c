@@ -2,13 +2,13 @@
 // Created by 23146 on 2026/11/29.
 //Mahony姿态解算 陀螺积分+加速度重力修正
 //
-#include "attitude.h"
+#include "mahony.h"
 #include <math.h>
 
 //陀螺零偏积分限幅(rad/s)
 #define ATT_INTEGRAL_MAX 0.5f
 
-static void attitude_update_euler(attitude_t *a)
+static void mahony_update_euler(mahony_t *a)
 {
     float q0 = a->q[0], q1 = a->q[1], q2 = a->q[2], q3 = a->q[3];
     a->roll = atan2f(2.0f * (q0 * q1 + q2 * q3),
@@ -21,16 +21,16 @@ static void attitude_update_euler(attitude_t *a)
                     1.0f - 2.0f * (q2 * q2 + q3 * q3));
 }
 
-void attitude_init(attitude_t *a, float kp, float ki)
+void mahony_init(mahony_t *a, float kp, float ki)
 {
     if (a == 0) return;
     a->kp = kp;
     a->ki = ki;
-    attitude_reset(a);
+    mahony_reset(a);
     a->inited = 1;
 }
 
-void attitude_reset(attitude_t *a)
+void mahony_reset(mahony_t *a)
 {
     if (a == 0) return;
     a->q[0] = 1.0f; a->q[1] = 0.0f; a->q[2] = 0.0f; a->q[3] = 0.0f;
@@ -42,13 +42,13 @@ void attitude_reset(attitude_t *a)
     a->yaw   = 0.0f;
 }
 
-void attitude_update(attitude_t *a,
+void mahony_update(mahony_t *a,
                      float gx, float gy, float gz,
                      float ax, float ay, float az,
                      float dt)
 {
     if (a == 0 || !a->inited) return;
-    if (dt < ATT_DT_MIN_S || dt > ATT_DT_MAX_S) return;
+    if (dt < MAHONY_DT_MIN_S || dt > MAHONY_DT_MAX_S) return;
 
     //加速度归一化 模长不对就跳过修正
     float n = sqrtf(ax * ax + ay * ay + az * az);
@@ -98,10 +98,10 @@ void attitude_update(attitude_t *a,
     a->q[2] = q2 / qn;
     a->q[3] = q3 / qn;
     //刷新欧拉角
-    attitude_update_euler(a);
+    mahony_update_euler(a);
 }
 
-void attitude_get_euler(const attitude_t *a, float *roll, float *pitch, float *yaw)
+void mahony_get_euler(const mahony_t *a, float *roll, float *pitch, float *yaw)
 {
     if (a == 0) return;
     if (roll)  *roll  = a->roll;

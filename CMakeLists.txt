@@ -59,24 +59,27 @@ add_executable(${CMAKE_PROJECT_NAME}
         Core/Src/freertos.c
         Component/Algorithm/PID/pid.h
         Component/Algorithm/PID/pid.c
-        Component/GM6020/gm6020.h
-        Component/GM6020/gm6020.c
-        Component/MOTOR/motor.h
-        Component/MOTOR/motor.c
-        Component/MOTOR/motor_gm6020.h
-        Component/MOTOR/motor_gm6020.c
-        Component/Algorithm/ATTITUDE/attitude.c
-        Component/Algorithm/ATTITUDE/attitude.h
+        Component/MOTOR/Motor/motor.h
+        Component/MOTOR/Motor/motor.c
+        Component/MOTOR/Divers/GM6020/motor_gm6020.h
+        Component/MOTOR/Divers/GM6020/motor_gm6020.c
+        Component/MOTOR/Divers/GM6020/register_gm6020.h
+        Component/MOTOR/Divers/GM6020/register_gm6020.c
+        Component/Algorithm/Mahony/mahony.c
+        Component/Algorithm/Mahony/mahony.h
         Component/REMOTE/remote.h
         Component/REMOTE/remote.c
         Application/app_safety/app_safety.c
         Application/app_safety/app_safety.h
-        Application/app_control/app_control.c
-        Application/app_control/app_control.h
-        Application/app_control/app_cmd.c
-        Application/app_control/app_cmd.h
+        Module/IMU/imu.c
+        Module/IMU/imu.h
+        Application/app_types/app_types.h
+        Application/app_cmd/app_cmd.c
+        Application/app_cmd/app_cmd.h
         Application/app_tasks/app_tasks.c
         Application/app_tasks/app_tasks.h
+        Application/app_tasks/motor_task.c
+        Application/app_tasks/motor_task.h
 )
 
 # Add STM32CubeMX generated sources
@@ -103,8 +106,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
         BSP/CAN/bsp_can.c
         Core/Src/freertos.c
         Component/Algorithm/PID/pid.c
-        Component/Algorithm/ATTITUDE/attitude.c
-        Component/GM6020/gm6020.c
+        Component/Algorithm/Mahony/mahony.c
+        Component/MOTOR/Divers/GM6020/register_gm6020.c
 )
 
 # Add include paths
@@ -125,12 +128,13 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
         Component/ENCODE_WS2812
         Core/Inc
         Component/Algorithm/PID
-        Component/Algorithm/ATTITUDE
-        Component/GM6020
-        Component/MOTOR
+        Component/Algorithm/Mahony
+        Component/MOTOR/Motor
+        Component/MOTOR/Divers/GM6020
         Component/REMOTE
         Application/app_safety
-        Application/app_control
+        Module/IMU
+        Application/app_cmd
 )
 
 # Add project symbols (macros)

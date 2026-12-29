@@ -5,8 +5,8 @@
 #ifndef PROJECTNEO_MOTOR_GM6020_H
 #define PROJECTNEO_MOTOR_GM6020_H
 
-#include "motor.h"
-#include "gm6020.h"
+#include "../../Motor/motor.h"
+#include "register_gm6020.h"
 
 typedef struct {
     motor_t base;

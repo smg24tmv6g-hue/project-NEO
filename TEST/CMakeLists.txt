@@ -12,17 +12,16 @@ endif()
 
 #组件target 测试和外部复用都用这个
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../Component/REMOTE          ${CMAKE_CURRENT_BINARY_DIR}/component_remote)
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../Component/GM6020          ${CMAKE_CURRENT_BINARY_DIR}/component_gm6020)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../Component/MOTOR           ${CMAKE_CURRENT_BINARY_DIR}/component_motor)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../Component/Algorithm/PID   ${CMAKE_CURRENT_BINARY_DIR}/component_pid)
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../Component/Algorithm/ATTITUDE ${CMAKE_CURRENT_BINARY_DIR}/component_attitude)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../Component/Algorithm/Mahony ${CMAKE_CURRENT_BINARY_DIR}/component_mahony)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../Component/ENCODE_WS2812   ${CMAKE_CURRENT_BINARY_DIR}/component_ws2812)
 
 #app_safety独立于控制策略
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../Application/app_safety ${CMAKE_CURRENT_BINARY_DIR}/app_safety)
 
-#app_cmd用到remote和app_control
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../Application/app_control  ${CMAKE_CURRENT_BINARY_DIR}/application)
+#app_cmd用到remote
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../Application/app_cmd  ${CMAKE_CURRENT_BINARY_DIR}/app_cmd)
 
 if(NOT MSVC)
     find_library(MATH_LIBRARY m)
@@ -42,11 +41,11 @@ endfunction()
 projectneo_add_host_test(pid_test test_pid.c)
 target_link_libraries(pid_test PRIVATE projectneo::pid)
 
-projectneo_add_host_test(attitude_test test_attitude.c)
-target_link_libraries(attitude_test PRIVATE projectneo::attitude)
+projectneo_add_host_test(mahony_test test_mahony.c)
+target_link_libraries(mahony_test PRIVATE projectneo::mahony)
 
 projectneo_add_host_test(gm6020_test test_gm6020.c)
-target_link_libraries(gm6020_test PRIVATE projectneo::gm6020)
+target_link_libraries(gm6020_test PRIVATE projectneo::motor)
 
 projectneo_add_host_test(motor_test test_motor.c)
 target_link_libraries(motor_test PRIVATE projectneo::motor)
@@ -63,5 +62,3 @@ target_link_libraries(app_safety_test PRIVATE projectneo::app_safety)
 projectneo_add_host_test(app_cmd_test test_app_cmd.c)
 target_link_libraries(app_cmd_test PRIVATE projectneo::app_cmd)
 
-projectneo_add_host_test(app_control_test test_app_control.c)
-target_link_libraries(app_control_test PRIVATE projectneo::app_control)

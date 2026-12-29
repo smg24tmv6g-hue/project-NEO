@@ -1,0 +1,7 @@
+add_library(projectneo_mahony STATIC mahony.c)
+add_library(projectneo::mahony ALIAS projectneo_mahony)
+target_include_directories(projectneo_mahony PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(projectneo_mahony PUBLIC c_std_11)
+if(NOT MSVC)
+    target_link_libraries(projectneo_mahony PUBLIC m)
+endif()

@@ -7,9 +7,9 @@
 void APP_Safety_Init(app_safety_t *s)
 {
     if (s == NULL) return;
-    s->state = APP_INIT;
-    s->enable_prev = false;
-    s->state_time = 0.0f;
+    s->state =APP_INIT;
+    s->enable_prev =false;
+    s->state_time =0.0f;
 }
 
 void APP_Safety_Step(app_safety_t *s,
@@ -22,7 +22,7 @@ void APP_Safety_Step(app_safety_t *s,
     out->fault_reason =0;
     out->output_enable =false;
 
-    // 故障检测，多个故障可以叠加。
+    // 故障检测，多个故障可以叠加
     if (!in->cmd_online) out->fault_reason |= APP_FAULT_CMD_LOST;
     if (!in->motor_online) out->fault_reason |= APP_FAULT_MOTOR_LOST;
     if (in->over_temp) out->fault_reason |= APP_FAULT_OVER_TEMP;
@@ -33,7 +33,7 @@ void APP_Safety_Step(app_safety_t *s,
 
     switch (s->state) {
         case APP_INIT:
-            s->state = fault ? APP_FAULT : APP_IDLE;
+            s->state =fault ? APP_FAULT : APP_IDLE;
             break;
         case APP_IDLE:
             if (fault) {
@@ -59,7 +59,7 @@ void APP_Safety_Step(app_safety_t *s,
     out->state =s->state;
     out->output_enable =(s->state ==APP_RUN);
 
-    // 更新历史量。
+    // 更新历史量
     s->enable_prev =in->enable_req;
     if (prev_state !=s->state) {
         s->state_time =0.0f;
