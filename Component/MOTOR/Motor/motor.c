@@ -47,14 +47,18 @@ int motor_tx_all(motor_t *const motors[], uint8_t count, motor_send_fn send, voi
     return 0;
 }
 
-int motor_rx_all(motor_t *const motors[], uint8_t count, uint32_t can_id, const uint8_t *data, uint8_t len) {
+int motor_rx_all(motor_t *const motors[], uint8_t count, uint32_t can_id, const uint8_t *data, uint8_t len,uint32_t now_tick) {
     if (motors==NULL || data==NULL) return -1;
     if (count==0 || count>MOTOR_MAX_MOTORS) return -1;
     int hits=0;
     for (int i=0;i<count;i++) {
         if (motors[i]!=NULL) {
             uint8_t n=motor_on_can_rx(motors[i],can_id,data,len);
-            if (n==1) hits++;
+            if (n==1) {
+                motors[i]->online=true;
+                motors[i]->last_rx_tick=now_tick;
+                hits++;
+            }
         }
     }
     return hits;

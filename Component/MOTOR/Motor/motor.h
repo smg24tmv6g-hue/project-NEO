@@ -39,6 +39,6 @@ struct motor {
 int motor_set_current(motor_t *m, float current_pu);
 int motor_on_can_rx(motor_t *m, uint32_t can_id, const uint8_t *data, uint8_t len);
 int motor_tx_all(motor_t *const motors[], uint8_t count, motor_send_fn send, void *ctx);
-int motor_rx_all(motor_t *const motors[], uint8_t count, uint32_t can_id, const uint8_t *data, uint8_t len);
+int motor_rx_all(motor_t *const motors[], uint8_t count, uint32_t can_id, const uint8_t *data, uint8_t len,uint32_t now_tick);
 
 #endif //PROJECTNEO_MOTOR_H

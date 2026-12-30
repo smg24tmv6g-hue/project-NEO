@@ -51,7 +51,7 @@ void StartMotorTask(void *argument)
         app_cmd_t cmd;
         App_CmdFromRemote(rc_ok?&rc:NULL,&cmd);
 
-        motor_t *motor=App_GetMotor();
+        motor_t *motor=App_GetMotor(0);
         app_fb_t fb;
         fb.rpm=motor->feedback.speed_rpm;
         fb.angle_deg=motor->feedback.angle_deg;

@@ -18,5 +18,6 @@ typedef struct {
 
 int bsp_can_init(void);
 int bsp_can_send(uint32_t id, const uint8_t *data, uint8_t len);
+uint32_t bsp_can_get_error(void);
 
 #endif

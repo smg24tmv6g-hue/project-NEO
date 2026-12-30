@@ -1,6 +1,6 @@
 @echo off
 setlocal
-set GCC=D:\MSYS2\ucrt64\bin\gcc.exe
+set GCC=gcc
 set FAILED=0
 
 echo ==== PID host tests ====

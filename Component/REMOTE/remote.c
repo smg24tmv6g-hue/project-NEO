@@ -33,10 +33,10 @@ bool Remote_Decode(const uint8_t *buf, uint16_t len, Remote_t *out)
 
 float Remote_Normalize(uint16_t ch)
 {
-    float v=(float)((int32_t)ch - (int32_t)REMOTE_CH_CENTER);
-    if (v>-20.0f && v<20.0f) return 0.0f;
-    v /=660.0f;
-    if (v>1.0f) v=1.0f;
-    if (v<-1.0f) v=-1.0f;
-    return v;
+    float valid=(float)((int32_t)ch - (int32_t)REMOTE_CH_CENTER);
+    if (valid>-20.0f && valid<20.0f) return 0.0f;
+    valid /=660.0f;
+    if (valid>1.0f) valid=1.0f;
+    if (valid<-1.0f) valid=-1.0f;
+    return valid;
 }

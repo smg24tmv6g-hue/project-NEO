@@ -21,6 +21,11 @@ int bsp_can_init(void)
     return 0;
 }
 
+uint32_t bsp_can_get_error(void)
+{
+    return hfdcan1.ErrorCode;
+}
+
 int bsp_can_send(uint32_t id, const uint8_t *data, uint8_t len)
 {
     if (data == NULL || len>8) return -1;

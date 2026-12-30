@@ -74,6 +74,8 @@ add_executable(${CMAKE_PROJECT_NAME}
         Module/IMU/imu.c
         Module/IMU/imu.h
         Application/app_types/app_types.h
+        Application/app_init/app_init.c
+        Application/app_init/app_init.h
         Application/app_cmd/app_cmd.c
         Application/app_cmd/app_cmd.h
         Application/app_tasks/app_tasks.c
@@ -115,6 +117,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
         Application
         Application/app_tasks
+        Application/app_init
         BSP/UART
         BSP/PWM
         BSP/SPI

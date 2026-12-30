@@ -89,9 +89,12 @@ static void test_rx_all(void)
     motor_t *motors[] = {&m1.base, &m2.base};
 
     uint8_t d[8] = {0x10, 0x00, 0xFF, 0x9C, 0x20, 0x00, 25, 0};
-    check_int("rx_all: hits", motor_rx_all(motors, 2, 0x205, d, 8), 1);
+    check_int("rx_all: hits", motor_rx_all(motors, 2, 0x205, d, 8, 1000U), 1);
     check_close("rx_all: m1 angle", m1.base.feedback.angle_deg, 180.0f);
     check_close("rx_all: m2 angle", m2.base.feedback.angle_deg, 0.0f);
+    check_int("rx_all: m1 online", m1.base.online, true);
+    check_int("rx_all: m1 tick", m1.base.last_rx_tick, 1000U);
+    check_int("rx_all: m2 offline", m2.base.online, false);
 }
 
 static void test_tx(void)

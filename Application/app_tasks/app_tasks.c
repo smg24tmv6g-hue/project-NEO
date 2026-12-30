@@ -1,5 +1,4 @@
 #include "app_tasks.h"
-#include "main.h"
 #include "FreeRTOS.h"
 #include "cmsis_os2.h"
 #include "task.h"
@@ -13,47 +12,27 @@
 #include "motor_task.h"
 #include "../app_types/app_types.h"
 #include "remote.h"
-#include "remote_uart.h"
-#include <stdio.h>
+#include "bsp_time.h"
 
 extern osMessageQueueId_t remote_rxQueueHandle;
-extern FDCAN_HandleTypeDef hfdcan1;
 
-static volatile uint32_t flag = 0;
 static motor_gm6020_t motor1;
 static motor_t *const motor_list[] = {&motor1.base};
 static Remote_t g_remote;
 
-void app_init_hw(void)
-{
-    bsp_uart_init();
-    buzzer_init();
-    led_boot();
-    led_set(0, 0, 255);
-
-    int imu_ret = IMU_Init();
-    printf("imu ret=%d\r\n", imu_ret);
-    motor_gm6020_init(&motor1, 1);
+uint8_t App_GetMotorCount(void) {
+    return (uint8_t)(sizeof(motor_list)/sizeof(motor_list[0]));
 }
 
-void app_init_rtos(void)
+void App_MotorInit(void)
 {
-    bsp_uart_rtos_init();
-
-    can_rxQueueHandle = osMessageQueueNew(16, sizeof(CAN_RX_t), NULL);
-
-    int can_ret = bsp_can_init();
-    if (can_ret != 0) {
-        bsp_uart_printf("CAN init failed ret=%d err=0x%08lX\r\n",
-                        can_ret, (unsigned long)hfdcan1.ErrorCode);
-    }
-
-    Remote_UartStart(remote_rxQueueHandle);
+    motor_gm6020_init(&motor1,1);
 }
 
-motor_t *App_GetMotor(void)
+motor_t *App_GetMotor(uint8_t index)
 {
-    return &motor1.base;
+    if (index>=App_GetMotorCount()) return NULL;
+    return motor_list[index];
 }
 
 bool Remote_GetData(Remote_t *out)
@@ -65,21 +44,6 @@ bool Remote_GetData(Remote_t *out)
     return out->online;
 }
 
-void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
-{
-    if (GPIO_Pin == GPIO_PIN_15) {
-        static uint32_t last_tick = 0;
-        uint32_t now = HAL_GetTick();
-        if (now - last_tick < 100U) {
-            last_tick = now;
-            return;
-        } else {
-            last_tick = now;
-            flag = 1;
-        }
-    }
-}
-
 void StartTelemetryTask(void *argument)
 {
     uint32_t tick = osKernelGetTickCount();
@@ -89,7 +53,7 @@ void StartTelemetryTask(void *argument)
         bool rc_ok = Remote_GetData(&rc);
         app_motor_status_t snap;
         MotorTask_GetStatus(&snap);
-        bool motor_online = motor1.base.online && ((HAL_GetTick() - motor1.base.last_rx_tick) < 100U);
+        bool motor_online = motor1.base.online && ((bsp_time_ms() - motor1.base.last_rx_tick) < 100U);
         imu_data_t imu;
         bool imu_ok = IMU_GetData(&imu);
         bsp_uart_printf("state=%d target_rpm=%.0f target_angle=%.1f actual_angle=%.1f rpm=%d target_current=%d motor_online=%d fault=0x%lX remote_control=%d mode=%d imu_ok=%d roll=%.1f pitch=%.1f yaw=%.1f\r\n",
@@ -116,14 +80,7 @@ void StartLED_BUZZERTask(void *argument)
         app_motor_status_t snap;
         MotorTask_GetStatus(&snap);
 
-        bool pressed;
-        taskENTER_CRITICAL();
-        pressed =(flag != 0);
-        flag = 0;
-        taskEXIT_CRITICAL();
-        if (pressed) {
-            buzzer_beep(2000,20,100);
-        } else if (snap.state == APP_FAULT && (cnt % 100) == 0) {
+        if (snap.state == APP_FAULT && (cnt % 100) == 0) {
             buzzer_beep(1000,100,200);
         }
         switch (snap.state) {
@@ -163,7 +120,7 @@ void CANTxStartTask(void *argument)
 {
     uint32_t tick = osKernelGetTickCount();
     for (;;) {
-        (void)motor_tx_all(motor_list, 1, can_send_adapter, NULL);
+        (void)motor_tx_all(motor_list, App_GetMotorCount(), can_send_adapter, NULL);
         tick += 1U;
         osDelayUntil(tick);
     }
@@ -174,11 +131,8 @@ void CANRxStartTask(void *argument)
     CAN_RX_t rx_message;
     for (;;) {
         if (osMessageQueueGet(can_rxQueueHandle, &rx_message, NULL, 1000U) == osOK) {
-            if (motor_rx_all(motor_list, 1, rx_message.id,
-                             rx_message.data, rx_message.data_len) > 0) {
-                motor1.base.last_rx_tick = HAL_GetTick();
-                motor1.base.online = true;
-            }
+            (void)motor_rx_all(motor_list, App_GetMotorCount(), rx_message.id,
+                           rx_message.data, rx_message.data_len, bsp_time_ms());
         }
     }
 }
