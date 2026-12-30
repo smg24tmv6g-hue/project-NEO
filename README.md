@@ -1,621 +1,1125 @@
 # projectneo —— STM32H723 + FreeRTOS 电控框架
 
-RoboMaster 电控二阶段项目。一个**能看懂、能上手、能扩展**的嵌入式控制框架：
+RoboMaster 电控二阶段项目。目标是一个能看懂、能上手、能扩展的 C 语言嵌入式控制框架。
 
-- **分层**：Core / BSP / Component / Application，依赖单向；
-- **逻辑可测**：协议、算法、状态机全部零 HAL，178 条主机断言在 PC 上跑；
-- **异常成体系**：遥控失联、电机反馈丢失、过温、急停统一进 FAULT，默认输出为零；
-- **可扩展**：电机对象化、指令源适配层 `app_cmd`，换输入源/加电机不影响应用层。
+当前版本的主要状态：
 
-主控：STM32H723VGT6（Cortex-M7，480 MHz）
-RTOS：FreeRTOS（CMSIS-RTOS2 接口，tick 1 kHz，heap 32 KB）
-工具链：STM32CubeMX + CMake + arm-none-eabi-gcc + OpenOCD/ST-Link
+- 主控：STM32H723VGT6，Cortex-M7，FreeRTOS（CMSIS-RTOS2，tick 1 kHz，heap 32 KB）；
+- 工具链：STM32CubeMX + CMake + arm-none-eabi-gcc + OpenOCD/ST-Link；
+- 当前应用：遥控器控制一台 GM6020，速度模式和位置模式闭环，统一安全状态机；
+- 主机测试：8 个测试程序，181 条断言；
+- 分层：Core / BSP / Module / Component / Application。
+
+> 第 13、14 节是留给我自己的答题区。题目来自《电控组二阶段 开发框架实践》，答案区域暂不填写，不属于框架接口说明。
 
 ---
 
 ## 1. 快速开始
 
-### 1.1 构建与烧录
+### 1.1 环境依赖与准备
+
+- 开发板：达妙 DM-MC02，主控 STM32H723VGT6；
+- 固件工程：STM32CubeMX 生成的 CMake 工程；
+- 编译：CMake ≥ 3.22、Ninja、arm-none-eabi-gcc；
+- 烧录/调试：OpenOCD + ST-Link；当前 `tools/openocd/stm32h723.cfg` 使用 `stlink-dap.cfg`，如果换 DAP-Link 需要修改接口配置；
+- 主机测试：CMake + GCC，不需要开发板；
+- STM32CubeMX：只有在修改 `.ioc` 或外设配置时才需要，正常拉取后编译不需要重新生成。
+
+先确认工具在 `PATH` 中，或者在 IDE 的 CMake 工具链配置里能找到：
 
 ```powershell
-cmake --build build\Debug
+cmake --version
+ninja --version
+arm-none-eabi-gcc --version
+openocd --version
+gcc --version
 ```
 
-产物：`build\Debug\projectneo.elf`。
-烧录使用 ST-Link（也可换Dap-Link） + OpenOCD（CLion 配置或命令行）：
+`openocd` 烧录时必须有，`gcc` 主机测试时必须有。使用 STM32CubeCLT 时，它自带的 CMake、Ninja 和 GNU-tools-for-STM32 目录需要加入当前终端的环境；改完 PATH 后要重新打开终端。使用 CLion 时，可以在工具链设置里指定这些路径。
 
-```
-program build/Debug/projectneo.elf verify reset exit
-```
+仓库本身不依赖作者电脑上的项目路径：
 
-### 1.2 主机单测（不需要板子）
+- `CMakePresets.json` 使用相对路径 `${sourceDir}`；
+- `cmake/gcc-arm-none-eabi.cmake` 使用工具链命令和相对路径；
+- `build/`、`TEST/build/` 在 `.gitignore` 中，不随仓库提交；
+- `build/` 里的 `CMakeCache.txt` 可能记录本机工具路径，这只是本地缓存；
+- `TEST_LOG.md` 里的历史调试路径只是过程记录，不参与构建。
 
-推荐用 CMake/CTest（不依赖具体路径，Linux/macOS 也能跑）：
+### 1.2 拉取、配置和编译
+
+拉取仓库：
 
 ```powershell
-cmake -S TEST -B TEST/build
+git clone https://github.com/smg24tmv6g-hue/project-NEO.git
+cd project-NEO
+```
+
+使用仓库自带的 preset 配置并构建：
+
+```powershell
+cmake --preset Debug
+cmake --build --preset Debug
+```
+
+生成固件：
+
+```text
+build/Debug/projectneo.elf
+```
+
+如果不用 preset，等价的核心配置是：
+
+```powershell
+cmake -S . -B build/Debug -G Ninja `
+  -DCMAKE_TOOLCHAIN_FILE=cmake/gcc-arm-none-eabi.cmake `
+  -DCMAKE_BUILD_TYPE=Debug
+cmake --build build/Debug
+```
+
+如果改了 `.ioc` 或外设配置，先在 STM32CubeMX 中重新生成代码，再确认任务入口、队列和 BSP 初始化没有被覆盖。
+
+### 1.3 烧录
+
+先连接 ST-Link 并给板子接 USB-C 供电，然后在仓库根目录执行：
+
+```powershell
+openocd -f tools/openocd/stm32h723.cfg `
+  -c "program build/Debug/projectneo.elf verify reset exit"
+```
+
+如果不使用命令行，也可以在 CLion 中选择 `Debug` preset，使用 OpenOCD 运行配置烧录。当前配置针对 ST-Link；换 DAP-Link 时需要修改 `tools/openocd/stm32h723.cfg` 里的接口配置。
+
+### 1.4 主机测试
+
+推荐用 CMake/CTest，适合不依赖具体 IDE 的环境。需要本机有一个支持 C11 的 C 编译器和 Ninja：
+
+```powershell
+cmake -S TEST -B TEST/build -G Ninja -DCMAKE_C_COMPILER=gcc
 cmake --build TEST/build
 ctest --test-dir TEST/build --output-on-failure
 ```
 
-Windows 上如果 CMake 没自动找到 MinGW gcc，可以显式指定：
-```powershell
-cmake -S TEST -B TEST/build -G "MinGW Makefiles" -DCMAKE_C_COMPILER=D:/MSYS2/ucrt64/bin/gcc.exe
+旧的 Windows 批量脚本仍可用，但要求 `gcc` 已经在 `PATH` 中：
+
+```bat
+build_test.bat
 ```
 
-原有的 `build_test.bat` 仍可用（里面写死了 GCC 路径，换机器需要改 `set GCC=` 那一行）。
+主机测试脚本里的编译器使用 `gcc`，不再写死作者电脑上的绝对路径。当前 CTest 显示 `8/8`，表示 8 个测试程序；每个程序内部还打印自己的断言数。当前合计为 181 条断言，详见第 10 节。
 
-> CTest 显示的 `7/7` 是 7 个测试**程序**；每个程序内部还会打印 `==== x/x passed ====`。把 7 个程序加起来，当前是 178 条断言（见 §10.1）。
+### 1.5 上电后的安全操作顺序
 
-### 1.3 上电后的安全操作顺序
-
-> 本机实测的拨杆映射（**和常见 DR16 资料不同，务必按这个来**）：
+本机实测的拨杆映射如下（换遥控器后应重新实测）：
 
 | 物理拨杆 | 位置 | 作用 |
-|---|---|---|h
-| **左拨杆** | 上 / 中（值 1） | 使能 ON |
-| **左拨杆** | 下（值 0） | 使能 OFF |
-| **右拨杆** | 上（值 2） | 模式：速度 |
-| **右拨杆** | 中（值 3） | 模式：位置 |
-| **右拨杆** | 下（值 1） | 模式：急停 |
+|---|---|---|
+| 左拨杆 | 上 / 中（值 1） | 使能 ON |
+| 左拨杆 | 下（值 0） | 使能 OFF |
+| 右拨杆 | 上（值 2） | 模式：速度 |
+| 右拨杆 | 中（值 3） | 模式：位置 |
+| 右拨杆 | 下（值 1） | 模式：急停 |
 
 推荐流程：
 
-1. 上电前把**左拨杆放在下方（关闭）**、右拨杆放在上或中；串口 115200 看遥测，应看到 `state=1`（IDLE，橙色灯）；
-2. 把左拨杆拨到上或中 → `state=2`（RUN，前提是电机反馈在线且无其他故障）；这是使能的**上升沿**，上电时如果已经在使能位不会自动启动；
-3. 速度模式：左摇杆**上下**控制转速（±200 rpm）；
-4. 位置模式：左摇杆**上下**控制角度（相对参考角 ±80°）；
-5. 右拨杆拨到下 → `state=3`、`fault=0x8`（急停，红灯闪 + 每秒报警）；
-6. 恢复：先把右拨杆回到上/中，再把**左拨杆先回下、再拨上**（重新制造上升沿）。
+1. 上电前把左拨杆放在下方（关闭），右拨杆放在上或中；
+2. 串口 115200 查看遥测，进入 `IDLE`；
+3. 把左拨杆拨到上或中，产生使能上升沿，进入 `RUN`；
+4. 速度模式由左摇杆 ch3 控制目标转速，位置模式由 ch3 控制相对参考角；
+5. 右拨杆拨到下，进入急停/故障；
+6. 故障锁存后先松开使能，再重新拨上；不要指望故障自动恢复。
 
-> 急停/故障后必须“先松再按”，这是有意的锁存设计，不是 bug。
+### 1.6 状态灯与蜂鸣器
 
-### 1.4 状态灯与蜂鸣器
-
-| 状态 | 灯（WS2812，10 ms 基准） | 蜂鸣器 |
+| 状态 | LED | 蜂鸣器 |
 |---|---|---|
-| INIT | 黄色闪（255,255,0；100 ms 亮/灭） | — |
+| INIT | 黄色闪烁（255,255,0） | — |
 | IDLE | 橙色常亮（230,116,0） | — |
 | RUN · 速度 | 蓝色常亮（0,160,255） | — |
 | RUN · 位置 | 紫色常亮（133,0,255） | — |
-| FAULT | 红色闪（255,0,0；50 ms 亮/灭） | 每秒一声（1 kHz / 200 ms） |
-| 按键 PA15 | — | 短鸣（2 kHz / 100 ms） |
+| FAULT | 红色/绿色交替闪烁 | 每秒一声 |
 
-### 1.5 遥测（USART1，115200 8N1，5 Hz）
+### 1.7 遥测
 
-```
+USART1，115200 8N1，5 Hz。典型输出：
+
+```text
 state=2 target_rpm=0 target_angle=117.4 actual_angle=117.4 rpm=0 target_current=0 motor_online=1 fault=0x0 remote_control=1 mode=0
 ```
 
 | 字段 | 含义 |
 |---|---|
 | `state` | 0=INIT，1=IDLE，2=RUN，3=FAULT |
-| `mode` | 0=速度，1=位置（ESTOP 会进 FAULT，由 `fault=0x8` 表示） |
-| `target_rpm` / `rpm` | 速度环目标 / 实际转速 |
-| `target_angle` | 位置模式的**绝对**目标角（参考角 + 偏移）；速度模式默认显示当前角 |
+| `mode` | 0=速度，1=位置；急停由故障位表示 |
+| `target_rpm` / `rpm` | 速度目标 / 实际转速 |
+| `target_angle` | 位置模式的绝对目标角；速度模式显示当前角 |
 | `actual_angle` | GM6020 反馈角，0~360° |
-| `target_current` | 下发给电机的电流码（±16384 对应 ±3 A） |
-| `fault` | 位标志：`0x1` 遥控失联、`0x2` 电机反馈丢失、`0x4` 过温、`0x8` 急停 |
-| `remote_control` | 遥控帧是否有效（200 ms 超时） |
-| `motor_online` | 电机反馈是否新鲜（100 ms 内有 0x205 反馈） |
-
-`mode` 只在 RUN 时更新；IDLE/FAULT 下拨右拨杆不会改变它。
+| `target_current` | 下发的电流码，±16384 对应 ±3 A |
+| `fault` | 0x1 遥控失联、0x2 电机丢失、0x4 过温、0x8 急停 |
+| `remote_control` | 遥控帧是否有效 |
+| `motor_online` | 电机反馈是否新鲜（100 ms 超时） |
+| `imu_ok` | IMU 数据是否有效 |
+| `roll/pitch/yaw` | 姿态角，单位度 |
 
 ---
 
 ## 2. 目录与分层
 
-```
-Core/                 CubeMX 生成：入口 main.c、时钟/外设/RTOS/中断（freertos.c、stm32h7xx_it.c 等）
-Application/app_tasks/ 任务入口实现（CubeMX 任务入口设为 As external）与初始化接口
-Application/app_control/ 状态机/安全策略(app_control)、遥控→统一指令适配(app_cmd)
-BSP/                  板级驱动：uart / can / imu / led / buzzer
-Component/            纯逻辑组件：REMOTE / GM6020 / PID / ATTITUDE / ENCODE_WS2812（各带 CMakeLists）
-TEST/                 主机单测：CMakeLists.txt（CTest）、7 个 test_*.c；旧入口 build_test.bat 仍保留
-tools/openocd/        OpenOCD 配置
-projectneo.ioc        CubeMX 工程
-TEST_LOG.md           调试/测试日志（现象 → 假设 → 证据 → 修复）
+```text
+Core/                       CubeMX 生成：main.c、启动代码、中断、RTOS 配置
+BSP/                        总线和板级外设：UART / CAN / SPI / PWM / GPIO / TIME
+Module/                     设备和服务模块：BMI088 / IMU / LED / BUZZER / REMOTE_UART
+Component/                  可复用组件和纯逻辑：
+  MOTOR/
+    Motor/                  统一电机接口 motor_t / motor_operations_t
+    Divers/GM6020/          GM6020 适配层和协议实现
+  Algorithm/
+    PID/                    PID 算法
+    Mahony/                 姿态解算
+  REMOTE/                   DBUS 解码
+  ENCODE_WS2812/            WS2812 位编码
+Application/                应用层：
+  app_init/                 上电初始化的两个阶段
+  app_types/                应用共享类型
+  app_cmd/                  遥控数据到应用指令的映射
+  app_safety/               安全状态机
+  app_tasks/                服务任务和 MotorTask
+TEST/                       8 个主机测试程序和 CMake/CTest 配置
+tools/openocd/              OpenOCD 配置
+projectneo.ioc              CubeMX 工程
+TEST_LOG.md                 调试与测试记录
 ```
 
-分层与依赖方向：
+当前架构的关键点：
 
-```
-Application  ──► Component / BSP ──► HAL / CubeMX Core
-                                     
-Component：不 include HAL、不碰 RTOS、不碰硬件，可在 PC 上单测
-BSP      ：只封装外设事务（收发一帧/一次 SPI/一个 PWM），不做协议与策略
-```
+- `Component` 是纯逻辑：不 include HAL、不依赖 RTOS，尽量能在 PC 上单独编译测试；
+- `BSP` 只封装外设事务，不理解 GM6020 帧、遥控协议或安全策略；
+- `Module` 组合 BSP 和算法，提供设备级服务，例如 IMU 的融合和开关灯；
+- `Application` 负责启动、任务调度、状态判断和控制策略；
+- `Component/MOTOR` 已经通过函数指针表实现电机对象的多态，不再把电机协议写死在 CAN 任务里。
 
-**规则**：
-
-- Component 不允许 `#include "main.h"` 或任何 HAL 头；
-- BSP 只做搬运，不理解 0x205/0x1FE、不决定灯语/报警；
-- Application 只做“策略”，不碰 HAL；
-- 谁决定策略，谁就该能被单测（所以 `app_control`、`app_cmd` 是纯 C）。
+目前仍有少量边界需要后续整理，见第 9 节。
 
 ---
 
-## 3. 模块职责与接口速查
+## 3. 模块职责与关键接口
 
-| 模块 | 输入 → 输出 | 明确不做 |
+| 模块 | 作用 | 边界 |
 |---|---|---|
-| `bsp_uart` | USART1 字节流 ↔ 环形缓冲/`bsp_uart_printf()`；UART5 DBUS 18 字节 → `remote_rxQueue` | 不解析 DBUS、不决定打印内容 |
-| `bsp_can` | FDCAN 收发；ISR 把 CAN 帧 → `can_rxQueue` | 不懂 0x205/0x1FE 含义 |
-| `bsp_imu` | SPI2 事务 → 六轴原始计数 / 物理量（mg、dps） | 不做姿态融合 |
-| `bsp_led` | `(r,g,b)` → SPI6 24 字节 WS2812 波形 | 不决定灯语 |
-| `bsp_buzzer` | 频率/占空比/时长 → TIM12 PWM；需周期调 `tick` | 不决定何时响 |
-| `REMOTE` | 18 字节帧 → `Remote_t`（ch/sw；online/last_update_tick 由上层维护）；合法性校验、归一化 | 不收发、不控制 |
-| `GM6020` | CAN 帧 ↔ `GM6020_t`；组帧/解析/限幅/角度换算 | 不发送、不调度 |
-| `PID` | target/feedback/dt → 控制量；输出/积分限幅 + 条件积分 | 不碰电机、不碰 CAN |
-| `ATTITUDE` | 陀螺 rad/s + 加速度 g + dt → 四元数/欧拉角 | 不读传感器、不打印 |
-| `ENCODE_WS2812` | `(g,r,b)` → 24 字节位编码 | 不发送 SPI |
-| `app_control` | `app_cmd_t + app_fb_t` → `app_out_t`（state / target / pid_enable / fault） | 不驱动电机、不碰 HAL/BSP |
-| `app_cmd` | `Remote_t` → `app_cmd_t`；“哪个摇杆/拨杆”只在这里 | 不做状态决策 |
+| `BSP/UART` | USART1 调试串口；UART5 通用接收回调入口 | 不解析 DBUS |
+| `BSP/CAN` | FDCAN 初始化、发送、接收帧入队 | 不解析电机协议 |
+| `BSP/SPI` | SPI2/SPI6 的发送和收发 | 不决定传感器寄存器 |
+| `BSP/PWM` | PWM 启停、频率、占空比 | 不决定蜂鸣器何时响 |
+| `BSP/GPIO` | IMU 片选等 GPIO 事务 | 不做业务判断 |
+| `BSP/TIME` | 毫秒时间、毫秒延时 | 不提供复杂调度 |
+| `Module/REMOTE_UART` | 维护 UART5 的 18 字节接收缓冲，接收后交给队列 | 不解析通道值 |
+| `Module/BMI088` | BMI088 初始化和原始/物理量读取 | 不融合姿态 |
+| `Module/IMU` | BMI088 + Mahony 融合，提供快照 | 不决定打印或控制 |
+| `Module/LED` | WS2812 显示颜色 | 不决定灯语 |
+| `Module/BUZZER` | 蜂鸣器发声和 tick | 不决定报警策略 |
+| `Component/REMOTE` | 18 字节 DBUS 帧解码 | 不收发串口 |
+| `Component/Algorithm/PID` | 位置式 PID、限幅、抗饱和 | 不绑电机型号 |
+| `Component/Algorithm/Mahony` | 六轴姿态更新和欧拉角输出 | 不读传感器 |
+| `Component/MOTOR` | 统一电机接口和驱动分发 | 不直接操作 CAN，发送交给上层回调 |
+| `Component/ENCODE_WS2812` | RGB 到 WS2812 位流编码 | 不发送 SPI |
+| `Application/app_init` | 上电初始化和 RTOS 对象初始化 | 不做周期控制 |
+| `Application/app_cmd` | 遥控器输入映射为 `app_cmd_t` | 不做安全状态判断 |
+| `Application/app_safety` | 状态机、故障锁存、输出许可 | 不计算 PID |
+| `Application/app_tasks` | 服务任务、CAN 收发、遥测、IMU 调度、MotorTask | 不访问具体电机协议寄存器 |
 
-关键接口：
+### 3.1 统一电机接口
+
+`motor_t` 是所有电机对象的公共基类，第一个操作表指针 `ops` 相当于 C 语言里的虚函数表：
 
 ```c
-/* REMOTE */
-bool  Remote_Decode(const uint8_t *buf, uint16_t len, Remote_t *out);
-float Remote_Normalize(uint16_t ch);         /* 原始值无符号；中心 1024，±660 → ±1，死区 ±20 */
+typedef struct {
+    int (*set_current)(motor_t *m,float current_pu);
+    int (*on_can_rx)(motor_t *m,uint32_t can_id,const uint8_t *data,uint8_t len);
+    int (*tx_group)(motor_t *const motors[],uint8_t count,motor_send_fn send,void *ctx);
+} motor_operations_t;
 
-/* GM6020 */
-void GM6020_Init(GM6020_t *m, uint8_t id);   /* id 1..7，反馈 ID = 0x204+id */
-int  GM6020_ParseFrame(GM6020_t *m, uint32_t can_id, const uint8_t *data, uint8_t len);
-int  GM6020_PackFrame(const GM6020_t *const motors[], int count,
-                      uint8_t group, uint32_t *can_id, uint8_t data[8]);
-void GM6020_SetCurrent(GM6020_t *m, int16_t cur);   /* 限幅 ±16384 */
-float GM6020_AngleToDeg(uint16_t angle);            /* 0~8191 → 0~360° */
-float GM6020_AngleDiffDeg(float target_deg, float actual_deg); /* 卷绕 ±180° */
-
-/* PID */
-void  pid_init(pid_ctrl_t *p, float kp, float ki, float kd,
-               float out_min, float out_max, float i_min, float i_max);
-float pid_update(pid_ctrl_t *p, float target, float feedback, float dt);
-void  pid_reset(pid_ctrl_t *p);
-
-/* app_control */
-void APP_Control_Init(app_control_t *ac);
-void APP_Control_Step(app_control_t *ac, const app_cmd_t *cmd,
-                      const app_fb_t *fb, float dt, app_out_t *out);
-
-/* app_cmd */
-void App_CmdFromRemote(const Remote_t *rc, app_cmd_t *cmd);
-
-/* BSP */
-int  bsp_can_init(void);
-int  bsp_can_send(uint32_t id, const uint8_t *data, uint8_t len);
-int  bsp_imu_read_raw(int16_t acc[3], int16_t gyro[3]);
-int  bsp_imu_read_scaled(float acc_mg[3], float gyro_dps[3]);
-int  bsp_uart_printf(const char *format, ...);  /* RTOS 后由互斥量保护 */
-void bsp_buzzer_beep(uint16_t frequency_hz, uint8_t duty_percent, uint16_t duration_ms);
-void bsp_buzzer_tick(void);                     /* 必须被周期任务调用 */
+struct motor {
+    const motor_operations_t *ops;
+    uint8_t id;
+    motor_feedback_t feedback;
+    bool online;
+    uint32_t last_rx_tick;
+};
 ```
 
-> 约定：`int` 返回 0 成功 / 非 0 失败（或负数错误码）；`bool` 返回 true/false；调用方必须检查。
->
-> 接口的单位/范围/返回值/线程安全约定集中写在本节和各模块章节；头文件只保留必要的短注释（协议位、硬件实测值等）。第一次用某个模块，先读 README，再对照头文件。
->
-> 数据流分层：`REMOTE` 只暴露**无符号原始值**（ch0..ch3 是 11bit，中心 1024）；`Remote_Normalize()` 统一做“减 1024 → 死区 → /660 → ±1”；`app_cmd` 再把 [-1,1] 换成物理单位（rpm / 角度）。原始值不在解析阶段提前改义，换遥控器/换映射时数据含义不会混乱。
->
-> 复用入口：每个 Component 和 `app_control/app_cmd` 都有自己的 `CMakeLists.txt`，导出静态库 target：`projectneo::remote`、`::gm6020`、`::pid`、`::attitude`、`::ws2812`、`::app_control`、`::app_cmd`（C11，PUBLIC include 目录）。外部工程可以 `add_subdirectory` 后直接 `target_link_libraries(my_target PRIVATE projectneo::pid)`（若用 `app_cmd`，先加入 `Component/REMOTE` 和 `Application/app_control`）。主机测试工程本身在 `TEST/CMakeLists.txt`。
+主要接口：
+
+```c
+int motor_set_current(motor_t *m,float current_pu);
+int motor_on_can_rx(motor_t *m,uint32_t can_id,const uint8_t *data,uint8_t len);
+int motor_tx_all(motor_t *const motors[],uint8_t count,
+                 motor_send_fn send,void *ctx);
+int motor_rx_all(motor_t *const motors[],uint8_t count,
+                 uint32_t can_id,const uint8_t *data,uint8_t len,
+                 uint32_t now_tick);
+```
+
+约定：
+
+- `current_pu` 归一化到 `[-1,1]`，GM6020 内部换算成原始电流码；
+- `motor_tx_all` 按 `ops` 指针分组，不同型号分别调用自己的 `tx_group`；
+- `motor_rx_all` 遍历列表调用各型号的 `on_can_rx`；命中某台电机后，由通用层更新该电机的 `online` 和 `last_rx_tick`；
+- 单次最多处理 `MOTOR_MAX_MOTORS`（16）台电机；
+- GM6020 适配层对象为 `motor_gm6020_t`，初始化函数为 `motor_gm6020_init()`。
+
+### 3.2 GM6020 驱动
+
+```c
+typedef struct {
+    motor_t base;
+    GM6020_t gm6020;
+} motor_gm6020_t;
+
+void motor_gm6020_init(motor_gm6020_t *m,uint8_t id);
+```
+
+GM6020 的原始协议函数（初始化、解析、组帧、角度换算）放在 `Component/MOTOR/Divers/GM6020/register_gm6020.c/.h`，作为驱动内部协议和测试对象使用；上层应优先使用统一 `motor_*` 接口。
+
+### 3.3 应用初始化和电机访问
+
+```c
+/* app_init.h */
+void app_init_hw(void);
+void app_init_rtos(void);
+
+/* app_tasks.h */
+void App_MotorInit(void);
+uint8_t App_GetMotorCount(void);
+motor_t *App_GetMotor(uint8_t index);
+bool Remote_GetData(Remote_t *out);
+```
+
+当前应用只配置了一台 GM6020，`App_GetMotorCount()` 为 1，`App_GetMotor(0)` 返回它的 `motor_t *`。
+
+### 3.4 安全状态机
+
+```c
+typedef enum {
+    APP_INIT,
+    APP_IDLE,
+    APP_RUN,
+    APP_FAULT
+} app_state_t;
+
+typedef struct {
+    bool enable_req;
+    bool estop;
+    bool cmd_online;
+    bool motor_online;
+    bool over_temp;
+} app_safety_in_t;
+
+typedef struct {
+    app_state_t state;
+    bool output_enable;
+    uint32_t fault_reason;
+} app_safety_out_t;
+```
+
+`APP_Safety_Step()` 只判断输出许可，不负责速度/位置控制。当前只有 `MotorTask` 调用它。
+
+### 3.5 IMU 接口
+
+```c
+typedef struct {
+    float roll_deg;
+    float pitch_deg;
+    float yaw_deg;
+    float acc_mg[3];
+    float gyro_dps[3];
+    uint32_t update_ms;
+    bool valid;
+} imu_data_t;
+
+int IMU_Init(void);
+int IMU_Update(float dt);
+bool IMU_GetData(imu_data_t *out);
+```
+
+`acc_mg` 单位毫克，`gyro_dps` 单位度每秒，姿态角单位度；`IMU_GetData` 用临界区复制快照。
+
+### 3.6 PID 接口
+
+```c
+void pid_init(pid_ctrl_t *p,float kp,float ki,float kd,
+              float out_min,float out_max,float i_min,float i_max);
+float pid_update(pid_ctrl_t *p,float target,float feedback,float dt);
+void pid_reset(pid_ctrl_t *p);
+```
+
+PID 是独立的纯算法组件，不和具体电机型号绑定。
 
 ---
 
-## 4. 数据流与并发
+## 4. 启动顺序、任务和数据流
 
-### ① 控制流：遥控 → 电机
+### 4.1 启动顺序
 
-```
-DR16 ──DBUS(100000,8E1,板载反相)──► UART5
-   │ HAL_UART_RxCpltCallback（bsp_uart.c，全工程唯一）
-   ▼ 18 字节 → osMessageQueuePut(..., timeout=0)
-remote_rxQueue (8 × 18B)
-   ▼ RemoteTask：osMessageQueueGet → Remote_Decode 校验
-g_remote 快照（临界区，Remote_GetData 读取）
-   ▼
-PIDTask(100Hz) ── App_CmdFromRemote → app_cmd_t
-   ├─ fb: rpm / angle / motor_online(100ms) / over_temp(>60℃)
-   ├─ APP_Control_Step → app_out_t（state/mode/target/pid_enable/fault）
-   ├─ 速度模式：pid_speed(target_rpm, rpm)
-   └─ 位置模式：pid_position(target_angle, angle) → pid_speed(target_rpm, rpm)
-   ▼
-CANTxTask(1kHz) ── GM6020_PackFrame(motor1) ──► 0x1FE（电流指令）
-```
-
-### ② 反馈流：电机 → 控制
-
-```
-GM6020 反馈 0x205（ID=1），1 kHz
-   ▼ FDCAN RxFIFO0 中断：排空 FIFO → osMessageQueuePut(can_rxQueue)
-can_rxQueue (16 × CAN_RX_t)
-   ▼ CANRxTask：GM6020_ParseFrame → motor1.feedback + g_last_rx_tick
-   ▼ 100 ms 无新帧 → fb.motor_online = false → FAULT(0x2)
+```text
+CubeMX 外设初始化
+    ↓
+app_init_hw()
+    UART / 蜂鸣器 / LED / IMU / 电机初始化
+    ↓
+CubeMX 创建 remote_rxQueue
+    ↓
+app_init_rtos()
+    UART 互斥量 / CAN 队列 / CAN 初始化 / 遥控接收启动
+    ↓
+创建 RTOS 任务
+    ↓
+osKernelStart()
 ```
 
-> FDCAN ISR 必须排空 RX FIFO，否则 RF0N 不会再置位，中断会“死”。
+之所以拆成两个初始化函数，是因为 `app_init_hw()` 在队列和任务对象创建前执行，而 `app_init_rtos()` 依赖已经创建的 `remote_rxQueue`。不要把两者随意合并。
 
-### ③ 姿态支线
+### 4.2 任务表
 
-```
-BMI088 ─SPI2─► ATTITUDETask(5 ms) 读 bsp_imu_read_scaled() → Mahony
-                   └► roll/pitch/yaw（每 200 ms 打印一次）
-```
-
-> 原先的 IMUTask 已删除：它只是重复读 SPI2 打原始值，删掉后只有一个任务访问 IMU，也消除无互斥并发读的风险。
-
-### ④ 遥测
-
-```
-g_remote / g_app_out / motor1（快照） → TelemetryTask(5Hz，Low)
-   → USART1 → bsp_uart_printf("state=... mode=...")
-```
-
-### 任务表
-
-| 任务 | 优先级(CMSIS) | 栈 | 周期/触发 | 职责 |
+| 任务 | 优先级（CMSIS） | 栈（word） | 周期/触发 | 职责 |
 |---|---|---|---|---|
-| TelemetryTask | Low (8) | 512 words | 200 ms | 5 Hz 遥测 |
-| LED_BUZZERTask | Normal (24) | 256 words | 10 ms | 灯语、按键/故障蜂鸣 |
-| PIDTask | AboveNormal (32) | 512 words | 10 ms | 状态机 + 级联 PID + 电流 |
-| CANTxTask | AboveNormal (32) | 512 words | 1 ms | 组帧并发送电流指令 |
-| CANRxTask | High (40) | 512 words | can_rxQueue | 解析反馈、刷新时间戳 |
-| ATTITUDETask | AboveNormal (32) | 512 words | 5 ms | Mahony 姿态解算 |
-| RemoteTask | High (40) | 512 words | remote_rxQueue | DBUS 解码 + 快照 |
+| `LED_BUZZERTask` | Normal | 256 | 10 ms | 灯语、蜂鸣器 |
+| `MotorTask` | AboveNormal | 512 | 10 ms | 安全状态机、模式控制、PID、电流下发 |
+| `CANTxTask` | AboveNormal | 512 | 1 ms | 调用 `motor_tx_all` 发送控制帧 |
+| `CANRxTask` | High | 512 | `can_rxQueue` | 取出 CAN 帧，调用 `motor_rx_all` 解析 |
+| `ATTITUDETask` | AboveNormal | 512 | 5 ms | 调 `IMU_Update()` |
+| `RemoteTask` | High | 512 | `remote_rxQueue` | DBUS 解码、维护 `g_remote` 快照 |
+| `TelemetryTask` | Low | 512 | 200 ms | 5 Hz 串口遥测 |
 
-设计要点：
+### 4.3 遥控到电机
 
-- 事件/IO 密集任务优先级高（CANRx、Remote）；周期控制任务中等；打印/装饰任务最低；
-- 周期任务全部用 `osDelayUntil()` 绝对延时，避免累积漂移；
-- 任务里不做 `printf` 阻塞控制环（控制环靠遥测任务输出）。
+```text
+UART5 中断
+  -> remote_rxQueue
 
-### 共享数据与保护
+RemoteTask
+  -> Remote_Decode
+  -> g_remote 快照
 
-| 数据 | 写者 | 读者 | 保护方式 |
-|---|---|---|---|
-| `g_remote` | RemoteTask | `Remote_GetData()` 调用者 | 临界区整体拷贝 |
-| `motor1.feedback` | CANRxTask | PIDTask / TelemetryTask | 单写多读；消费时用最新快照 |
-| `motor1.target_current` | PIDTask | CANTxTask | 单写单读 |
-| `g_last_rx_tick` | CANRxTask | PIDTask | `volatile` 单值 |
-| `g_app_out` | PIDTask | LED_BUZZERTask / TelemetryTask | 临界区整体拷贝 |
-| `g_remote` 的 online/last_update_tick | RemoteTask | PID/Telemetry | 临界区 |
-| `remote_rxQueue` / `can_rxQueue` | ISR | 任务 | CMSIS 队列（按值拷贝） |
-| `flag`（PA15 按键） | EXTI 回调 | LED_BUZZERTask | 临界区读清 |
+MotorTask
+  -> App_CmdFromRemote
+  -> APP_Safety_Step
+  -> 速度/位置模式 PID
+  -> motor_set_current
 
-原则：**事件走队列，状态走快照，临界区只保护“拷贝”**；ISR 只入队，绝不做解析、打印或阻塞。
+CANTxTask
+  -> motor_tx_all
+  -> GM6020 tx_group
+  -> GM6020_PackFrame
+  -> bsp_can_send
+```
+
+### 4.4 电机反馈
+
+```text
+GM6020 反馈帧
+  -> FDCAN RxFIFO0 中断
+  -> can_rxQueue
+
+CANRxTask
+  -> motor_rx_all
+  -> 各型号 ops->on_can_rx
+  -> 更新 feedback
+  -> 通用层更新 online / last_rx_tick
+
+MotorTask
+  -> 读取在线状态和反馈
+  -> 100 ms 无反馈则进入 FAULT（0x2）
+```
+
+当前保留“中断入队、任务解析”的方式：中断只负责把 CAN 帧放入队列，`CANRxTask` 再解析。
+
+### 4.5 IMU 与遥测
+
+```text
+BMI088
+  -> Module/IMU
+  -> Mahony
+  -> ATTITUDETask 5 ms 调 IMU_Update
+
+MotorTask 状态
+  -> MotorTask_GetStatus()
+  -> TelemetryTask / LED_BUZZERTask
+```
+
+### 4.6 共享数据
+
+- `g_remote`：RemoteTask 写，`Remote_GetData()` 用临界区整体拷贝；
+- `g_status`：MotorTask 用临界区写，`MotorTask_GetStatus()` 用临界区读；
+- `motor->feedback`：CANRxTask 写，MotorTask/TelemetryTask 读；当前按“最新反馈”使用，没有额外的完整帧快照锁；
+- `motor->online/last_rx_tick`：由 `motor_rx_all` 在匹配到反馈时更新；
+- `can_rxQueue`、`remote_rxQueue`：ISR 入队，任务取出。
 
 ---
 
-## 5. 状态机与安全策略
+## 5. 安全状态机
 
-状态：`APP_INIT → APP_IDLE → APP_RUN / APP_FAULT`；运行模式：`SPEED / POSITION / ESTOP`
+状态：`APP_INIT -> APP_IDLE -> APP_RUN / APP_FAULT`。
 
-| 当前 | 条件 | 下一状态 | 输出 |
-|---|---|---|---|
-| INIT | 首拍，无故障 | IDLE | 零输出 |
-| INIT | 首拍就存在故障（如急停） | FAULT | 零输出 |
-| IDLE | `enable` 上升沿且无故障 | RUN | 开始闭环（按当前模式） |
-| IDLE | `enable` 上电时已为高 | IDLE | 不启动（防误启动） |
-| RUN | 任一故障：遥控失联/电机丢失/过温/急停 | FAULT | 零输出并锁存 |
-| RUN | `enable` 回到 0 | IDLE | 零输出 |
-| FAULT | 故障消失 **且** `enable` 再次上升沿 | RUN | 重新闭环 |
+故障位：
 
-- **使能上升沿**：`cmd->enable && !ac->enable_prev`，`enable_prev` 在每拍末尾更新；
-- **FAULT 锁存**：故障消失不自动恢复，必须“先松再拨”，防止故障自行恢复后突然启动；
-- **输出安全**：先写默认零输出（target=0、`pid_enable=false`），只有 RUN 分支才改写；
-- **故障原因**：`fault_reason` 位标志可叠加（`0x1` 遥控失联、`0x2` 电机丢失、`0x4` 过温、`0x8` 急停）；
-- **模式只在 RUN 生效**：IDLE/FAULT 时 `mode` 保持上次值；
-- **位置参考角**：进入位置模式（`entered || mode_change`）时记 `angle_reference = 当前角度`，该拍目标=参考角；之后 `target_angle = angle_reference + clamp(摇杆偏移, ±80°)`；
-- **软限位**：限制的是**相对参考角的偏移 ±80°**，不是绝对角度；
-- **角度卷绕**：位置误差用 `GM6020_AngleDiffDeg` 归一化到 ±180°，取最短路径；
-- **速度模式**：`target_rpm = 摇杆归一化 × 200 rpm`。
+| 位 | 名称 | 含义 |
+|---|---|---|
+| 0x1 | `APP_FAULT_CMD_LOST` | 遥控/指令源离线 |
+| 0x2 | `APP_FAULT_MOTOR_LOST` | 电机反馈超时 |
+| 0x4 | `APP_FAULT_OVER_TEMP` | 电机过温 |
+| 0x8 | `APP_FAULT_ESTOP` | 急停 |
+
+状态行为：
+
+| 当前状态 | 条件 | 下一状态 |
+|---|---|---|
+| INIT | 首拍无故障 | IDLE |
+| INIT | 首拍有故障 | FAULT |
+| IDLE | 有故障 | FAULT |
+| IDLE | 使能上升沿且无故障 | RUN |
+| IDLE | 上电时使能已经为高 | 保持 IDLE，不自动启动 |
+| RUN | 任一故障 | FAULT |
+| RUN | 使能撤回 | IDLE |
+| FAULT | 故障消失且使能重新出现上升沿 | RUN |
+
+规则：
+
+- 输出默认关闭，只有 `APP_RUN` 才允许输出；
+- 非 RUN 时 `MotorTask` 把电流写成 0，并复位两个 PID；
+- FAULT 会锁存，故障消失不会自动恢复，必须重新制造使能上升沿；
+- 当前使能判断使用 `enable_req` 的上升沿，避免上电时摇杆已经使能就直接转动；
+- 当前 `MotorTask` 只使用第一台电机的在线和过温状态；以后接多台电机时，需要在安全输入里明确哪些电机是必需的。
 
 ---
 
-## 6. 遥控器映射（实测定制）
+## 6. 遥控与运动控制
 
-### 6.1 通道（本机实测）
+### 6.1 遥控器映射（本机实测）
 
 | 摇杆轴 | 通道 |
 |---|---|
 | 右摇杆左右 | ch0 |
 | 右摇杆上下 | ch1 |
-| 左摇杆左右 | ch2（**右半侧异常，见 6.3**） |
+| 左摇杆左右 | ch2 |
 | 左摇杆上下 | ch3 |
 
-### 6.2 拨杆（本机实测）
-
-| 字段 | 物理拨杆 | 各位置值 | 用途 |
+| 字段 | 物理拨杆 | 值 | 用途 |
 |---|---|---|---|
-| `sw[0]` | 右拨杆 | 上=2，中=3，下=1 | 模式 |
-| `sw[1]` | 左拨杆 | 上/中=1，下=0 | 使能 |
+| `sw[0]` | 右拨杆 | 2=上，3=中，1=下 | 速度 / 位置 / 急停 |
+| `sw[1]` | 左拨杆 | 1=上/中，0=下 | 使能 |
 
-当前 `app_cmd` 映射：
+当前映射：
 
-- 使能：`sw[1] == 1`（上/中使能，下关闭）；
-- 模式：`sw[0]==2` → 速度；`sw[0]==3` → 位置；其他（1/0）→ 急停；
-- 速度与位置通道都在 `app_cmd.h` 的 `APP_RC_SPEED_CH` / `APP_RC_ANGLE_CH` 里（当前都是 ch3）；
-- `Remote_Decode` 保留 `sw[0]==0` 判非法、允许 `sw[1]==0`（因为左拨杆下档就是正常关闭值）。垃圾/failsafe 帧仍由通道范围（200~1848）挡掉。
+- 速度通道和位置通道都使用 ch3；
+- 速度目标为归一化值 × 200 rpm；
+- 位置输入乘以 90°，`MotorTask` 再限幅到相对参考角 ±80°；
+- 左拨杆上/中使能，下关闭；
+- 右拨杆非 2/3 时对应 `APP_MODE_ESTOP`。
 
-### 6.3 已知硬件异常
+### 6.2 已知遥控器异常
 
-- 左摇杆横向轴 ch2 的右半侧最大只有 ~1172（其他轴约 1600，满量程约 1684），因此位置角暂用 ch3；
-- 左拨杆上/中输出相同值 1（只有两档有效），所以“使能”实际是上或中；
-- 原始通道是 **11 bit 无符号**（0..2047，中心 1024），`Remote_t.ch` 用 `uint16_t` 保存（只存 ch0..ch3）；bytes16-17 的 16 bit 额外字段（一些教程叫 ch4，实验室参考代码叫 reserved）不解析、不保存，不能直接当成拨轮。归一化时先转 `int32_t` 再减 1024，避免无符号下溢；
-- 对照实验室参考代码（troBot 的 `dr16.cc`）：正常遥控的 `ch0..ch3` 应在 364..1684、`s1/s2` 应为 1..3（1=上，3=中，2=下）。本机实测的 ch2 右行程和左拨杆下档=0 不符合该标准，说明**这台遥控器个体异常**；本工程为兼容这台遥控器放宽了校验（200..1848、允许 sw[1]=0）并调整了映射；
-- 换遥控器或修好 ch2 后，要同步修改 `app_cmd.h`、`remote.c` 的校验/映射和 `TEST/test_app_cmd.c`，并重跑单测。
+这台遥控器的 ch2 右半侧行程只有约 1172，左拨杆上/中输出相同的值 1，与常见标准 DR16 不完全一致。因此当前代码做了兼容处理：
 
----
+- 位置角先使用 ch3；
+- `Remote_Decode` 的校验范围允许这台设备的实际输出；
+- 更换标准遥控器或修好 ch2 后，需要重新实测通道、拨杆值和校验范围，并同步修改 `app_cmd` 和测试。
 
-## 7. 控制算法
+### 6.3 速度环
 
-### 7.1 速度环（PIDTask，100 Hz）
+`MotorTask` 中：
 
 ```c
-pid_init(&pid_speed, 6.0f, 0.1f, 0.1f, -2000.0f, 2000.0f, -2000.0f, 2000.0f);
+pid_init(&pid_speed,6.0f,0.1f,0.1f,-2000.0f,2000.0f,-2000.0f,2000.0f);
 ```
 
-- 位置式 PID，100 Hz，`dt` 用 `osKernelGetTickCount()` 实测并 clamp 到 [0.001, 0.05] s；
-- 输出限幅 ±2000、积分限幅 ±2000，条件积分抗饱和；
-- 速度模式：`target_rpm` 来自摇杆（±200 rpm）。
+- 位置式 PID，周期 10 ms，`dt` 使用实际调度时间并做上下限保护；
+- 输出限幅 ±2000，积分限幅 ±2000；
+- 速度模式：`target_rpm = 遥控归一化值 × 200`。
 
-### 7.2 位置环（串级）
+### 6.4 位置环
 
 ```c
-pid_init(&pid_position, 3.0f, 0.0f, 0.0f, -100.0f, 100.0f, -20.0f, 20.0f);
+pid_init(&pid_position,3.0f,0.0f,0.0f,-100.0f,100.0f,-20.0f,20.0f);
 ```
 
-- 外环输入：`err = AngleDiffDeg(target_angle, actual_angle)`；
-- 外环输出：目标 rpm（限幅 ±100 rpm）；
-- 内环：速度环 `pid_speed(target_rpm, rpm)` → 电流；
-- 外环 `ki=0`，到位会有一点静差；位置环参数/阶跃数据仍待上板整定。
-
-### 7.3 角度
-
-- GM6020 反馈 `angle` 是单圈 0~8191；
-- `AngleToDeg = angle × 360 / 8192`；
-- 位置目标 = 参考角 + 偏移；计算误差时会自动卷绕到 ±180°；
-- 目标角可能超过 360 或为负，PID 内部以最短路径处理。
+- 位置外环输出目标转速，速度内环输出电流；
+- 位置误差使用 `GM6020_AngleDiffDeg()` 卷绕到 ±180°；
+- 进入位置模式时记录当前角度作为参考角，之后输出“参考角 + 相对偏移”；
+- 当前位置外环 `ki=0`，位置阶跃参数还需要继续整定；
+- 位置参考无扰、相对 ±80° 限幅、速度/位置切换逻辑都在 `MotorTask` 中。
 
 ---
 
-## 8. 设计理念与取舍
+## 7. IMU 与姿态
 
-### 8.1 这套框架的定位
+- `Module/BMI088` 通过 SPI2 读取三轴加速度和三轴角速度；
+- `Module/IMU` 把 BMI088 数据交给 `Component/Algorithm/Mahony` 融合；
+- `ATTITUDETask` 每 5 ms 调用一次 `IMU_Update()`；
+- `TelemetryTask` 每秒打印 5 次姿态角；
+- `IMU_GetData()` 返回快照，`valid` 表示最近一次更新是否有效。
 
-一个给电控组后续队员使用、能在 PC 上先验证逻辑的 **C11 轻量电控框架**：
+当前 BMI088 初始化顺序需要特别注意：软复位后要先做一次寄存器哑读，再按正确顺序配置 `PWR_CTRL` 和 `PWR_CONF`，否则会出现初始化标志不匹配。具体过程见 `TEST_LOG.md`。
 
-- 纯逻辑组件不依赖 HAL/RTOS，可以单独编译、单独测试；
-- 每个组件有自己的 CMake target，外部工程可以直接 `add_subdirectory` 复用；
-- 输入适配、安全状态机、电机协议分层，增加功能时尽量只动一层；
-- 单仓库、C 语言，不追求“大而全”的通用框架。
-
-### 8.2 设计目标（按优先级）
-
-1. **安全优先**：输出默认 0；使能上升沿；故障锁存；急停/失联有明确灯语与停机行为；
-2. **逻辑可测**：协议、控制、状态机用主机断言验证（当前 178 条），不等电机、不等板子；
-3. **别人能看懂、能上手**：README 从使用者视角写，接口的单位/范围/返回值/线程安全集中在文档里；头文件保持简短注释；
-4. **可复用、可扩展**：组件有稳定 API 和自己的 CMake target；新增输入源/模式/组件有约定的入口（见 9.5）；
-5. **先框架，后功能**：本阶段优先框架清晰度、测试和文档，不继续堆功能。
-
-### 8.3 关键设计决策
-
-| 决策 | 选择 | 不这样会怎样 |
-|---|---|---|
-| 分层 | Component 零 HAL、可主机单测 | 算法/协议改一次就要上板验证，迭代慢、易错 |
-| ISR 职责 | 只入队，不解析/打印 | 中断延时不可控，易丢帧/死锁 |
-| 遥控数据 | 快照 + 临界区（只要最新） | 队列积压 → 控制延迟；无临界区 → 结构体撕裂 |
-| CAN 反馈 | 队列（事件流，每帧都要） | 快照会丢帧且无法统计 |
-| 电机 | 对象化 `GM6020_t` + 组帧表 | 每加一台电机复制一堆 if-else |
-| 输出默认 | 先写零，再按 RUN 改写 | 任何路径漏写都可能带着旧输出运行 |
-| 使能 | 上升沿启动 | 上电时拨杆在使能位会直接转动 |
-| 故障 | FAULT 锁存 + 手动恢复 | 故障自行消失后突然启动，危险 |
-| 位置目标 | 参考角 + 相对 ±80° | 绝对角度限幅在当前位置 152° 时会瞬间跳到 80°（无扰失效） |
-| 输入源 | `app_cmd` 适配层 | 换手柄/上位机要改状态机和 PID |
-| 拨杆映射 | 按实测值写死并单测 | 常见资料与本机相反，写错时要上板才发现 |
-| CubeMX | 遥控队列由 CubeMX 生成，CAN 队列在 `app_init_rtos()` 手动创建 | CubeMX 重新生成会把 Item Size 等重置 |
-
-### 8.4 与实验室框架的取舍
-
-实验室的 [trobot](https://github.com/lym12321/trobot) 是面向更大团队的通用框架。它的组件独立、公共/私有头文件分离、CMake 构建等思路值得借鉴；但本项目规模和现有代码不同，采用更轻的选择：
-
-| 方面 | 实验室框架的常见做法 | 本项目选择 | 原因 |
-|---|---|---|---|
-| 语言 | C++ + 命名空间/类 | C11 + 前缀/对象 + README 接口说明 | 电控组新生以 C 为主；减少语言和抽象负担，先把边界和测试做好 |
-| 组件组织 | `components/<name>` 独立组件，常以 submodule 管理 | 单仓库内每个组件一个 CMake target | 当前项目规模不需要多仓库版本管理；`add_subdirectory` 已能隔离和复用 |
-| BSP 边界 | `bsp/include`、`bsp/src`、`bsp/internal` 分层 | `BSP/<外设>/` 内放头文件和实现；公共接口和用法写在 README | 先保证板级驱动“只做搬运”；目录细分可在需要时再做 |
-| 构建 | CMake presets + 可选组件 | 固件保持 CubeMX/CLion CMake；主机测试用 `TEST/CMakeLists.txt` | 不破坏现有可烧录工程；测试入口统一、可移植 |
-
-**这里的原则**：借“组件独立、公共接口、CMake 复用、主机测试”，不复制 C++/submodule 等具体形式。框架的“自己的设计”是：**C11 轻量、可主机测试、以输入适配层和 CMake target 作为扩展边界**。
-
-当前实验室的 [RM_Framework_H723](https://github.com/TGURM304/RM_Framework_H723) 还采用 CubeMX 的 `As weak`/`As external` 任务入口：任务函数在 App 层实现，入口层只保留 CubeMX 生成的创建代码。本项目现在也把任务入口改为 `As external`，任务实现放到 `Application/app_tasks/`，暂不照搬它的 C++ 类体系。
-
-### 8.5 当前已知边界
-
-这些是**有意的取舍/暂未做的抽象**，不是假装已经支持：
-
-- BSP 是单板专用：`bsp_uart/can/imu` 直接用 CubeMX 的全局句柄（`huart1`、`hfdcan1` 等），不支持多实例；可复用的是 Component，不是 BSP；
-- 电机当前只支持一台 GM6020：`PIDTask`/`CANTxTask` 直接使用 `GM6020_t`；换成别种电机/多执行器需要改这部分接线（未来可加 `motor_ops_t` 之类接口）；
-- 固件根 CMake 仍直接编译组件源文件，没改成链接组件 target；`projectneo::*` target 目前由主机测试使用，外部工程也可以使用；
-- 遥控映射按本机实测写死（本机遥控器有硬件异常，见 6.3）；换标准遥控器需要同时改 `app_cmd`、校验规则和测试；
-- 主机测试只覆盖逻辑，不等同于实机上电/电机验证；实机验证方法见 10.2/10.3；
-- 任务入口已设为 CubeMX 的 `As external`，任务体集中在 `Application/app_tasks/app_tasks.c`；尚未拆出独立的 demo/电机接口，也还没引入 `app_sys_task/app_sys_ready` 这样的系统任务同步。
+yaw 没有磁力计，会随时间漂移；目前没有额外姿态融合或零偏校准。
 
 ---
 
-## 9. 扩展指南
+## 8. 电机框架与扩展
 
-### 9.1 加一台 GM6020
+### 8.1 当前设计
 
-1. 在 `Application/app_tasks/app_tasks.c` 加 `static GM6020_t motor2;`，初始化调用 `GM6020_Init(&motor2, 2)`；
-2. `CANTxTask` 的 `motors[]` 数组加 `&motor2`（`PackFrame` 自动按槽位组包）；
-3. `CANRxTask` 对 0x206（id=2）调用 `GM6020_ParseFrame(&motor2, ...)` 并刷新其 `last_rx_tick`；
-4. 需要的话把第二台电机加入控制/fb。
+电机控制链路已经改为对象和函数指针表：
 
-### 9.2 换指令源（串口/上位机）
+- 公共基类：`motor_t`；
+- 操作表：`motor_operations_t`（相当于 C 的虚函数表）；
+- 具体型号对象：如 `motor_gm6020_t`，第一个成员必须是 `motor_t base`；
+- 应用层通过 `motor_t *` 操作所有电机；
+- `motor_tx_all()` 按 `ops` 分组发送，`motor_rx_all()` 逐个分发解析；
+- 当前应用电机列表只放了一台 GM6020，但通用驱动接口已经支持多台。
 
-1. 在新文件里写一个适配函数，把输入源翻译成 `app_cmd_t`；
-2. PIDTask 里把 `App_CmdFromRemote(...)` 换成新的适配调用；
-3. `app_control`、PID、状态机不用改（它们只认 `app_cmd_t`）。
-   进一步可定义 `cmd_source_t` 接口做多源可插拔（当前未抽象，属已知限制）。
+### 8.2 加一台同型号 GM6020
 
-### 9.3 加一种控制模式
+当前 `Application/app_tasks/app_tasks.c` 里只配置了一台电机。以后增加第二台时，需要：
 
-1. `app_mode_t` 增加枚举；
-2. `app_cmd` 里增加模式映射；
-3. `app_control` 里补对应输出逻辑（注意参考值/无扰）；
-4. `PIDTask` 增加该模式的输出分支；
-5. `test_app_control.c` / `test_app_cmd.c` 补断言。
+1. 增加 `static motor_gm6020_t motor2;`；
+2. 把 `&motor2.base` 加入 `motor_list`；
+3. 在 `App_MotorInit()` 中初始化它的 ID；
+4. CANTx/CANRx 已经使用 `App_GetMotorCount()`，会随列表自动处理；
+5. 在 `MotorTask` 中决定第二台是否参与控制；
+6. 如果第二台是必需电机，更新安全输入，让缺机/过温能进入 FAULT；
+7. 遥测和测试按需要补充第二台的状态。
 
-### 9.4 加一个 Component
+关键原则：**列表里放着电机，不等于它自动进入控制和安全判断。** 一个被系统视为必需的电机必须明确参与在线判断；不需要的电机不要挂在控制列表里。
 
-1. 目录 `Component/<name>/`，README 给出公开 API 和单位约定；头文件只保留必要的短注释；
-2. 不 include HAL/RTOS，用普通 C 类型；
-3. 加一个 `CMakeLists.txt`：`add_library(projectneo_<name> STATIC ...)`、`add_library(projectneo::<name> ALIAS ...)`、`target_include_directories(... PUBLIC ...)`；
-4. 在 `TEST/test_<name>.c` 写单测，在 `TEST/CMakeLists.txt` 里 `add_subdirectory` 并 `target_link_libraries(... projectneo::<name>)`；旧 `build_test.bat` 可选择保留。
+### 8.3 加一个新型号电机
 
-### 9.5 模块接入契约（新增功能前先看）
+在 `Component/MOTOR/Divers/<型号>/` 下实现：
 
-> 9.4 是“步骤”，这一节是“约束和验收条件”。新增模块不能破坏已有分层和安全规则。
+- 型号协议解析和组帧；
+- `motor_t base` 对象；
+- `ops->set_current`；
+- `ops->on_can_rx`；
+- `ops->tx_group`；
+- 初始化函数。
 
-#### 先判断你要加的是哪一类
+然后把新驱动源文件加入 `Component/MOTOR/CMakeLists.txt`，在应用层创建对象、初始化、加入 `motor_list`。CANTx/CANRx 任务不需要知道具体型号。
 
-| 类型 | 放在哪 | 通常要改 | 原则上不要改 |
-|---|---|---|---|
-| 纯算法/协议（PID、滤波、编码、电机对象） | `Component/<name>` | 新组件、CMake、TEST | HAL/RTOS、状态机 |
-| 新输入源（遥控、上位机） | Component 解析 + `app_cmd` 适配 | `app_cmd` 映射/测试、PIDTask 的输入调用 | `app_control` 状态机、PID 算法 |
-| 新控制模式 | Application | `app_mode_t`、`app_cmd`、`app_control`、PIDTask 输出、测试 | BSP、电机协议 |
-| 新电机/执行器 | Component + BSP | 新组件、CANTx/CANRx/PIDTask 接线（当前限制，见 8.5） | `app_control` 的大部分策略 |
-| 新板级外设 | BSP | BSP 实现/头文件、初始化 | Component、状态机 |
+如果新电机需要位置模式、速度模式或特殊控制帧，需要扩展公共电机接口或驱动能力；当前公共接口的核心仍是电流控制。
 
-#### Component 契约（必须）
+需要注意：
 
-1. **目录和构建**：`Component/<name>/` 下放 `<name>.h`/`<name>.c`；`CMakeLists.txt` 导出 `projectneo_<name>` 及别名 `projectneo::<name>`，`PUBLIC` 导出 include 目录，声明 C11；
-2. **边界**：不 include HAL/RTOS/`main.h`，不调用 HAL/FreeRTOS API，不访问全局硬件句柄，不打印；需要时间/周期时由调用方传入（例如 PID 的 `dt`），时间戳由上层维护；
-3. **API 约定**：函数/类型有统一前缀；接口的初始化顺序、单位、范围、返回值、是否线程安全写在 README 或必要的头文件短注释里；不隐藏全局可变状态；对象用指针传入；
-4. **线程安全**：默认不线程安全；共享实例由 Application 用快照/临界区保护，组件自己不加锁、不创建任务；
-5. **测试**：在 `TEST/test_<name>.c` 覆盖正常、边界、非法输入；在 `TEST/CMakeLists.txt` 里加 `add_subdirectory` 和测试 target；如果还维护 `build_test.bat`，也要同步；
-6. **不影响别人**：不修改不相关模块；若必须改公共 API，先改测试和文档，并在 TEST_LOG 记录原因。
+- 同一根 CAN 线上的电机反馈 ID 不能冲突；
+- GM6020 与 M3508 的反馈 ID 范围存在重叠，混装前要确认 ID 或改用不同 CAN 总线；
+- 当前只有一条 CAN 总线，驱动没有总线实例参数；
+- 当前驱动目录名是 `Divers`，这是历史拼写，后续统一改成 `Drivers` 时要同步修改 CMake 和 include。
+- `MotorTask` 目前仍直接使用 `GM6020_AngleDiffDeg()`；以后可以把角度卷绕函数移到通用 motor 工具，避免应用层依赖具体协议头。
 
-#### Application 接入规则
+### 8.4 电机缺失时怎么办
 
-- **输入只有一处映射**：摇杆/拨杆/通道的物理映射只放在 `app_cmd`；`app_control` 只认 `app_cmd_t`，不感知具体遥控器；
-- **状态只有一个归属**：使能上升沿、FAULT 锁存、模式只在 RUN 更新、位置参考角、输出默认 0 都归 `app_control`；不要在 PIDTask 里另写一套状态/急停逻辑；
-- **输出只有一条路径**：PIDTask 计算目标电流，CANTxTask 统一组帧发送；不要让其他任务直接发 0x1FE，也不要在故障路径保留旧电流；
-- **BSP 只搬运**：ISR/回调里只做收发和入队，不解析协议、不打印、不阻塞；UART5 错误重启接收、CAN FIFO 排空等恢复逻辑不能丢。
+当前应用只配置一台实际连接的电机。如果以后代码配置两台、硬件只接一台，应该明确区分：
 
-#### 完成定义（DoD）
+- **必需电机**：任意一台缺反馈，安全输入应变为离线，进入 FAULT；
+- **可选电机**：不应该放入必需控制链，或者需要单独的 required/optional 标记；
+- 不要用一台电机的反馈时间戳代表所有电机；
+- 不要因为列表里存在某台电机就默认它在线。
 
-- [ ] `cmake --build TEST/build` 和 `ctest --test-dir TEST/build --output-on-failure` 通过；如果改了 `build_test.bat`，也跑一遍；
-- [ ] `cmake --build build\Debug` 固件构建 0 warning；
-- [ ] 新组件有 CMake target，且能单独被外部工程 `add_subdirectory` + link；
-- [ ] README（必要时加头文件短注释）有单位/范围/返回值/线程安全说明；
-- [ ] 更新 README §3 模块表（如有需要）、§8.5 已知边界、TEST_LOG；
-- [ ] 现有安全行为不回归：急停、失联、故障锁存、使能上升沿、输出默认 0 的测试仍通过。
+`motor_rx_all` 已经能按电机分别更新在线状态；但 `MotorTask` 和 `app_safety` 当前仍然只有一个 `motor_online` 输入。增加到多电机控制时，这部分必须一起调整。
 
-### 9.6 CubeMX 重新生成后的检查清单
+---
 
-- UART5：Stop Bits = 1（手册写 8E2，实测必须是 1）、NVIC 已使能；
-- FDCAN1：Prescaler/TimeSeg、RxFifo0 元素数、引脚 PD0/PD1；
-- 队列：`remote_rxQueue` 的 Item Size=18、depth=8；`can_rxQueue` 在 USER CODE 手动创建（16 × sizeof(CAN_RX_t)）；
-- `bsp_uart5_start()` 在队列创建之后调用；
-- 任务表/栈大小（Telemetry 512、CANRx 512 words 等）；
-- `LED_BUZZERTask` 名字和入口函数；
-- 生成后跑一遍 `build_test.bat`。
+## 9. 已知边界与待办
+
+这些是当前实现真实存在的限制：
+
+- 应用层目前只控制一台 GM6020；多电机通用接口已经存在，但 `MotorTask` 和 `app_safety` 还没有多电机聚合逻辑；
+- `app_safety` 只有一个 `motor_online` 输入，没有 required/optional 标记；
+- 当前只有一条 CAN 总线；混用不同型号前要解决反馈 ID 重叠和多总线问题；
+- 当前没有看门狗等功能；
+- 模式级控制逻辑没有独立主机单测；原来的 `app_control` 集成测试已删除，现在主要靠 `app_safety`、`app_cmd`、电机/协议测试和上板验证；
+- 位置环、速度环的阶跃/超调/静差数据仍需要补测和整定；
+- `Application` 已经不再直接 include HAL 或调用 HAL 函数；时间通过 `bsp_time_ms()`，FDCAN 错误码通过 `bsp_can_get_error()` 读取。`app_tasks` / `app_cmd` 中仍存在 `../`、`../../` 风格的 include；
+- `Application` 和 `Module/IMU` 仍直接使用 CMSIS-RTOS/FreeRTOS 的任务、队列和临界区接口，这是当前 RTOS 应用的分层选择；
+- PA15 原按键 EXTI 回调已经删除；CubeMX 中如果还保留 PA15 的 EXTI 配置，对当前功能没有影响；
+- 驱动目录 `Divers` 的拼写需要在后续统一；
+- README 第 13、14 节是待填写区域，当前提交版本中答案为空。
 
 ---
 
 ## 10. 测试与验证
 
-### 10.1 主机单测：7 套，178 条
+### 10.1 主机测试
+
+当前 CTest 有 8 个测试程序，合计 181 条断言：
 
 | 测试 | 文件 | 断言数 |
 |---|---|---|
 | PID | `TEST/test_pid.c` | 14 |
-| 姿态 | `TEST/test_attitude.c` | 11 |
-| GM6020 | `TEST/test_gm6020.c` | 34 |
-| 遥控（DBUS） | `TEST/test_remote.c` | 22 |
+| Mahony | `TEST/test_mahony.c` | 11 |
+| GM6020 协议 | `TEST/test_gm6020.c` | 34 |
+| 电机统一接口 | `TEST/test_motor.c` | 34 |
+| 遥控解码 | `TEST/test_remote.c` | 22 |
 | WS2812 编码 | `TEST/test_ws2812.c` | 9 |
-| 遥控→指令适配 | `TEST/test_app_cmd.c` | 32 |
-| 状态机 | `TEST/test_app_control.c` | 56 |
-| **合计** | | **178** |
+| 安全状态机 | `TEST/test_app_safety.c` | 25 |
+| 遥控指令映射 | `TEST/test_app_cmd.c` | 32 |
+| **合计** | | **181** |
 
-```bat
-build_test.bat
-```
+`test_motor.c` 包含多电机接收测试，验证了：
+- 同一帧只命中的电机更新反馈；
+- 命中电机的 `online` 和 `last_rx_tick` 更新；
+- 其他电机保持离线。
 
-测试覆盖了：解码/校验、拨杆映射、通道选择、死区/满幅、角度换算与卷绕、PID 抗饱和、状态机（使能上升沿、故障锁存、急停、参考角无扰、±80° 相对限幅、上电急停等）。
+### 10.2 上板验证记录
 
-### 10.2 已上板验证
+历史记录见 [`TEST_LOG.md`](TEST_LOG.md)，包括：
 
-| 项目 | 结果 |
+- BMI088 初始化和姿态数据；
+- GM6020 反馈与电流控制；
+- 遥控器 DBUS 接收和实测映射；
+- 电机在 `MotorTask` 重构后的转动验证；
+- 调试过程中发现的问题和修复过程。
+
+最近一次拆分 `app_init`、整理多电机接口后，建议再按第 1.5 节流程做一次上电确认。
+
+### 10.3 还需要补的验证
+
+- 速度环和位置环的阶跃响应、超调、稳态误差、调节时间；
+- 遥控断联、电机反馈超时、急停、过温的完整实机路径；
+- 多电机接入时缺机/过温聚合的安全策略；
+- 更换标准遥控器后的通道和校验范围。
+
+---
+
+## 11. 考核要求对照
+
+当前代码对二阶段主要功能的对应关系：
+
+| 要求 | 当前实现 |
 |---|---|
-| DBUS 接收/校验 | 通过（UART5 100000 **8E1**，实测） |
-| 拨杆映射 | 通过（上表为实测值） |
-| CAN/GM6020 反馈 | 通过（接对 CANH/CANL 后 1 kHz 反馈，`fault=0x0`） |
-| 速度模式 | 通过（左摇杆上下 → rpm 跟随） |
-| 位置模式 | 可无扰进入、角度可控制（当前用 ch3）；阶跃/超调数据待测 |
-| 状态机（RUN/IDLE/FAULT） | 通过（主机 56 条 + 上板观察） |
-| LED/蜂鸣器 | 通过（按键短鸣、FAULT 每秒报警） |
-| IMU 姿态 | 静态水平 roll/pitch < 1°；yaw 无磁力计会漂 |
-| 主机单测 | 178/178 |
+| 遥控控制目标转速，PID + 电机驱动闭环 | `app_cmd -> MotorTask -> PID -> motor_set_current -> CANTxTask` |
+| 使能切换，未使能不能启动 | `app_cmd` 的 `enable`，`app_safety` 的使能上升沿 |
+| 遥控断联、电机反馈超时安全处理 | `RemoteTask` / `MotorTask` 超时检查，非 RUN 输出 0，FAULT 锁存 |
+| LED 指示状态 | `LED_BUZZERTask` 按 `MotorTask_GetStatus()` 快照显示 |
+| 串口观察目标/实际/安全状态 | `TelemetryTask` 5 Hz 输出 |
+| 模块分层和复用 | BSP / Module / Component / Application，主机测试和 CMake target |
+| 测试记录 | 181 条主机断言 + `TEST_LOG.md` 上板记录 |
 
-### 10.3 位置环阶跃测试步骤（下次有电机时做）
-
-目标：给外环参数（`kp_pos` / `ki_pos`）提供实测依据，而不是只看“手感”。
-
-1. **提高采样率**：当前遥测 5 Hz 对阶跃来说太粗。临时把 `TelemetryTask` 周期 200 ms 改成 50 ms（20 Hz），并把 `tick` 对齐也改成 50 的倍数；测完改回。串口 115200 能承载 20 Hz 的遥测行。
-2. **进入位置模式**：右拨杆中、左拨杆上/中，`state=2 mode=1`；左摇杆先回中，等 `actual_angle` 稳定。
-3. **做阶跃**：快速把左摇杆推到固定偏移（先小后大，如 +20° → +50° → +80°），保持 2 s；再回中 1 s；再做反向。每个台阶至少 20 个采样点。
-4. **保存日志**：串口助手/上位机保存原始文本（只取以 `state=` 开头的行）；没有时间戳时按“采样序号 × 50 ms”换算。
-5. **算指标**（可直接从日志手算或放 Excel）：
-   - 稳态误差 = 最终 `target_angle - actual_angle`
-   - 上升时间：`actual_angle` 从 10% 到 90% 阶跃幅度的时间
-   - 超调：最大值相对目标的百分比
-   - 调节时间：进入 ±2°（或 ±5% 阶梯）误差带并保持的时间
-   - 是否振荡：`target_current` / `rpm` 是否来回变号
-   - 电流是否饱和：`target_current` 是否长时间顶在 ±2000
-6. **参数对比**：基线 `kp_pos=3, ki_pos=0`；试 `kp_pos=6`；如有静差再加 `ki_pos=0.2~0.5`。每组记一条 TEST_LOG，别把没测的参数写进结论。
-7. **速度环**：速度模式（右拨杆上，确认 `mode=0`）做目标 ±50、±100 rpm，每个台阶保持 2 s；记录 `target_rpm` / `rpm` / `target_current`，算稳态误差、上升时间、超调、调节时间；有振荡先减小 kp/kd，有静差再考虑 ki。当前基线 `kp_speed=6, ki_speed=0.1, kd_speed=0.1`，每次只改一个参数并记一条 TEST_LOG。
-
-> 安全：电机空转固定好，先 ±20°；异常时左拨杆回下或右拨杆拨到下（急停）。
-
-### 10.4 待验证/已知限制
-
-- **ch2 硬件异常**：左摇杆右半行程只有 1172，位置角暂用 ch3；换遥控器/修复后同步改映射与测试；
-- **位置环整定**：`kp_pos=3, ki=0` 尚未做阶跃/超调/静差测试；
-- **速度环新参数**（kp=6, ki=0.1, kd=0.1）只做了基本手感验证，阶跃曲线待测；
-- **无看门狗/参数保存**：未接 IWDG，未做掉电保存；
-- **单电机/单指令源**：CAN 多电机结构支持但主循环只挂 motor1；`app_cmd` 只有遥控；
-- **CubeMX 参数易被重置**：每次 Generate 后按 9.6 检查；
-- **ch2/左拨杆的“非标准”行为**属于这台遥控器个体，换设备需重新实测（用临时串口打印 b5/ch，然后删掉）。
-
-### 10.5 考核要求对照
-
-| 考核要求 | 实现位置 | 当前状态 |
-|---|---|---|
-| 遥控摇杆控制目标转速，PID + 电机驱动闭环 | `app_cmd`（ch3→target_rpm）→ `app_control`（速度模式→out.target_rpm）→ PIDTask 速度环 → `GM6020_SetCurrent` → CANTxTask 发 0x1FE | 代码路径完整；**实机目标转速闭环待电机验证** |
-| 拨杆切换使能，未使能时摇杆误操作不启动 | 左拨杆 sw[1]=1 使能；`app_control` 上升沿启动；非 RUN 时 `pid_enable=false`、PIDTask 给 0 | 主机测试覆盖；实机拨杆/LED 已验证过 |
-| 遥控断联/电机反馈超时停止原运动指令并安全处理 | RemoteTask 200 ms 超时；电机反馈 100 ms 超时 → FAULT；PIDTask 非 RUN 给 0 电流；CANTxTask 持续发 0 | 逻辑和主机测试有；完整实机复测待电机 |
-| LED 指示初始化/正常运行/失联或故障 | `LED_BUZZERTask`：INIT 黄闪、IDLE 橙、RUN 速度青/位置紫、FAULT 红闪 | 已上板观察过 |
-| 串口观察目标转速/实际转速/控制输出/在线情况 | TelemetryTask：`target_rpm`、`rpm`、`target_current`、`motor_online`、`remote_control`、`fault`、`mode` | 已补齐 `motor_online`；5 Hz |
+个人对每个思考题的补充说明放在第 13 节；个人对未来框架的想法放在第 14 节。
 
 ---
 
-## 11. 调试与记录
+## 12. 第三方代码与参考资料
 
-- 详细测试/排障记录见 [`TEST_LOG.md`](TEST_LOG.md)：每一节按“现象 → 假设 → 证据 → 修复 → 教训”记录；
-- 已撤销的临时打印（`b5/sw0/sw1/ch0..3`、CAN ISR 计数等）均不留在最终代码；需要时重新加、定位后删；
-- 仓库里的文档：本 README（使用入口）+ `TEST_LOG.md`（过程记录）。
+- STM32CubeMX 生成的 HAL、CMSIS-RTOS2、FreeRTOS 和启动代码：来源为 STM32CubeMX / ST 官方软件包，相关许可文件保留在 `Drivers/` 和 `Middlewares/` 中；
+- GM6020/M3508/M2006 协议：参考 DJI RoboMaster 官方手册；
+- DR16/DBUS 协议：参考 RoboMaster 遥控器资料及实测波形；
+- BMI088 初始化和寄存器配置：参考 BMI088 数据手册和 Linux/PX4 驱动实现；
+- Mahony 姿态解算：采用经典 Mahony 算法的 C 实现；
+- PID、WS2812 编码、统一电机接口和本项目的 BSP/Application 代码：在本项目中实现。
+
+如果后续引入额外开源库或复制了其他项目的代码，应在这里补充来源、许可和用途。
 
 ---
 
-## 12. 代码约定
+## 13. 学长留的思考题（我的回答）
 
-- 组件返回 0 成功/非 0 失败；调用方检查；
-- 共享结构体的“谁写谁读/单位/范围”写在 README 接口表；头文件只留必要短注释；
-- 注释只写“不看会误解”的内容：协议位、硬件异常、返回值/单位、非直观原因；大段设计和用法放 README，避免代码里堆长注释；
-- ISR 不 `printf`、不延时、不阻塞；
-- 周期任务用 `osDelayUntil()`；
-- 使用 `taskENTER_CRITICAL()/taskEXIT_CRITICAL()` 配对，不能用 `taskDISABLE_INTERRUPTS()` 配 `taskEXIT_CRITICAL()`（工程里 `configASSERT` 会关中断死循环）；
-- 每次 CubeMX Generate 后核对 `.ioc` 与生成代码。
+下面保留《电控组二阶段 开发框架实践》中当前已做部分的“请思考”题目，共 36 题。
+
+### 13.1 LED 和蜂鸣器（4.1）
+
+#### 13.1.1
+
+> 如果我们想让 LED 一边闪烁，一边执行其他任务，你打算如何实现？
+
+**我的回答：** 一阶段考核结束后经学长建议学习了FreeRTOS操作系统 只要在CubeMX中创建LEDTask和其他Task 
+操作系统就能使CPU分时复用 实现多任务快速切换的“并行”
+
+
+
+
+#### 13.1.2
+
+> 如果某个外设初始化失败，或者遥控器突然断联，你能否通过灯光及时反映这一状态？
+
+**我的回答：** 可以让初始化函数的返回不同值来判断初始化是否成功 并通过返回值的判断修改led的颜色 使led成为真正意义上的信号灯
+
+
+
+
+### 13.2 串口（4.2）
+
+#### 13.2.1
+
+> 喵板上用户可用的串口有哪些？你的代码要如何通用于这些串口？
+
+**我的回答：** 用户可用串口有 USART1 和 UART5 USART1 给上位机调试打印 UART5 接遥控器接收机 我的 bsp_uart 用同一套收发接口 遥控接收单独放在 remote_uart 里
+
+
+
+
+#### 13.2.2
+
+> 阻塞、中断、DMA 分别有什么优缺点？在什么情况下应该使用哪种方式？
+
+**我的回答：** 数据量较大时 DMA>中断>阻塞 应用难度：DMA>中断>阻塞 连续数据传输 DMA>中断>阻塞
+
+
+
+
+#### 13.2.3
+
+> 如果不知道一帧数据究竟有多长，我们要如何判断一次接收何时结束？
+
+**我的回答：** 可以使用UART IDLE空闲中断 或者使用帧头帧尾校验 我使用的是以固定结束符“\r\n”判断一帧接收完成
+
+
+
+
+#### 13.2.4
+
+> 如果两个任务同时调用串口发送，或者上层处理速度赶不上接收速度，会发生什么？
+
+**我的回答：** 两个任务同时调用串口或处理赶不上接收时 会导致数据错乱 字符交叉并行 产生丢数据的情况 
+使用mutex互斥锁让两个任务交替使用便可解决
+
+
+
+
+#### 13.2.5
+
+> 你的这个“串口库”是否足够好用？是否满足日常调试和通信需求？
+
+**我的回答：** 目前我的串口库已经容纳了UART1和UART5分别供上位机和遥控器使用 
+
+
+
+
+### 13.3 CAN（4.3）
+
+#### 13.3.1
+
+> CAN 和串口有什么不一样？为什么不能用串口代替它？
+
+**我的回答：** UART适用于点对点的通信 CAN适用于一条线上的多点通信 在实际的一台小车上 是由多台电机共同控制的
+CAN的仲裁和错误检测能力更适用于这种场景
+
+
+
+
+#### 13.3.2
+
+> CAN ID 的作用是什么？过滤器应当如何配置？
+
+**我的回答：** CANID可以使节点识别每帧报文的身份 在多个电机的情况下能决定电机的优先级 过滤器应该配置帧的类型 过滤的模式 匹配的FIFO
+
+
+
+
+
+#### 13.3.3
+
+> 多个设备共用总线时，如何区分它们？如果总线上一直收不到消息，你应该从哪些方面排查？
+
+**我的回答：** 总线上的设备主要靠 CAN ID 区分 电机驱动里只解析自己 ID 的反馈帧 控制帧也按 ID 放槽 总线上一直没消息我会先查 CANH/CANL 接线、120Ω 终端电阻、供电和波特率 再看过滤器有没有放行、FDCAN 有没有启动、发送有没有进 FIFO 最后用逻辑分析仪或回环看总线上到底有没有波形
+
+
+
+
+#### 13.3.4
+
+> 如果以后需要支持多路 CAN，你的接口需要改动多少？
+
+**我的回答：** 现在 BSP 里只写了 hfdcan1 和一条 can_rxQueue 多路 CAN 要改 BSP 的句柄、队列和回调分发 还要给 CAN 帧和电机对象加总线号 上层 motor_tx_all/motor_rx_all 基本不用改 但 CANRxTask 要知道这个帧是哪条总线来的
+
+
+
+
+### 13.4 陀螺仪（4.4）
+
+#### 13.4.1
+
+> 陀螺仪读到的信息应当是什么单位的？应当使用什么数据类型？
+
+**我的回答：** 陀螺仪读出来是角速度 我这边用 dps 底层原始数据是 int16 换算后存 float 加速度用 mg 存 float 姿态角用度
+
+
+
+
+#### 13.4.2
+
+> 上层代码应当如何获取这些信息？
+
+**我的回答：** 上层不直接读 BMI088 寄存器 调 IMU_GetData(&imu) 拿一份快照 ATTITUDETask 每 5ms 调 IMU_Update 更新 valid 为 false 就说明当前数据不可用
+
+
+
+
+### 13.5 操作系统（第 5 章）
+
+#### 13.5.1
+
+> 在 FreeRTOS 的任务里跑代码和定时器里有什么区别？
+
+**我的回答：** 任务有自己的栈和优先级 可以阻塞等待和 osDelay 调度器会切到别的任务 定时器回调是在 FreeRTOS 的定时器服务任务里执行的 不能阻塞 也不适合放复杂计算
+
+
+
+
+#### 13.5.2
+
+> FreeRTOS 的多个任务为什么看起来像是“同时跑”的？
+
+**我的回答：** 单核不是真的同时跑 是调度器靠 SysTick 快速切换任务 每个任务有自己的栈和上下文 看起来像并行
+
+
+
+
+#### 13.5.3
+
+> 这类实时操作系统是如何保证任务调度的实时性的？相比裸机的优点到底在哪？
+
+**我的回答：** 靠抢占式调度、优先级和 SysTick 保证高优先级任务能及时抢占 比裸机循环响应更确定 但栈、锁和调度也有开销 优先级和临界区设计不好一样会卡
+
+
+
+
+#### 13.5.4
+
+> 为了控制任务周期我们需要使用延迟函数，但 `osDelay`、`vTaskDelay` 和 `vTaskDelayUntil` 有什么区别？
+
+**我的回答：** osDelay 和 vTaskDelay 都是从调用时开始相对延时 任务执行时间会累积漂移 vTaskDelayUntil 是等到指定的绝对时间 更适合固定周期 我周期任务用的是 osDelayUntil
+
+
+
+
+#### 13.5.5
+
+> 多个任务同时访问一份数据或一个外设时，可能会产生什么问题？你打算怎样处理？
+
+**我的回答：** 多个任务同时写一份数据 可能出现读到一半被改掉、数据撕裂或丢失更新 多个任务用同一个外设会出现命令交叉 我现在遥控快照和 MotorTask 状态用临界区整体拷贝 事件走队列 打印用 mutex
+
+
+
+
+#### 13.5.6
+
+> 中断和任务之间如何传递信息？为什么不应该在中断里直接进行复杂的数据处理？
+
+**我的回答：** 中断只做置标志、入队、发信号量或 task notification 复杂解析放任务里 中断时间太长会影响其他中断和调度 也容易和任务同时改数据
+
+
+
+
+### 13.6 电机（6.1）
+
+#### 13.6.1
+
+> 对于你当前的设计，若我们购入了一个新的电机，你能否在较短时间内修改驱动使其支持新的电机？
+
+**我的回答：** 现在电机是 motor_t 加 ops 表 新电机写一个驱动 把解析、组帧和电流换算放进 ops 再在 app 里注册对象 CAN 任务不用改 只要协议资料齐 改一个驱动应该比较快 而且实验室大多都是电流驱动 比较方便
+
+
+
+
+#### 13.6.2
+
+> 我们是如何通过和电机的 CAN 通讯控制电机的？通讯过程中包含了哪些信息？
+
+**我的回答：** 通过 CAN 发控制帧 比如 GM6020 控制帧 ID 是 0x1FE 和 0x2FE 8 个字节里每个电机 2 个字节电流 反馈里有角度、转速、电流和温度 反馈 ID 是 0x204 加电机 ID
+
+
+
+
+#### 13.6.3
+
+> 不同电机所提供的位置、速度和力矩等数据，其单位和含义是否一致？
+
+**我的回答：** 不一致 角度可能是编码器计数或度 速度有 rpm 或 rad/s 力矩有电流码、百分比或 N·m GM6020 原始角度是 0~8191 我统一换成度 电流化到-+1 速度用 rpm 温度用摄氏度
+
+
+
+
+#### 13.6.4
+
+> 如果电机一段时间没有返回反馈数据，你的驱动应该怎样表现？
+
+**我的回答：** 驱动本身不伪造反馈 没匹配到就返回 0 不更新时间戳 上层用 100ms 新鲜度判断 超时就认为电机离线 安全状态进 FAULT 电流清零
+
+
+
+
+### 13.7 遥控器（6.2）
+
+#### 13.7.1
+
+> 当遥控器突然断联的时候（你可以使用手动关闭遥控器的方式来模拟这一状态），我们期望的结果是什么？
+
+**我的回答：** 期望进入安全状态 不能继续按上一帧的摇杆值跑 现在 RemoteTask 200ms 收不到有效帧就把 online 清掉 app_cmd 的 alive 也变 false app_safety 收到后进 FAULT 电流输出 0
+
+
+
+
+#### 13.7.2
+
+> 遥控器的原始数据长什么样？我们是否需要将其处理后再发给上层应用？若要处理，又要如何处理？
+
+**我的回答：** DR16 的 DBUS 原始帧是 18 字节 里面是四个 11bit 通道和两个拨杆状态 需要先检查长度、通道范围和拨杆值 解成 Remote_t 后 app_cmd 再把通道归一化并映射成转速或角度
+
+
+
+
+#### 13.7.3
+
+> 只要收到了固定长度的数据，是否就代表收到了一帧合法数据？
+
+**我的回答：** 不一定 长度对了也可能是乱码或失联帧 还要看通道值、拨杆值 必要的话加帧头或校验 我现在 Remote_Decode 会检查长度、通道范围和拨杆值 通道越界就丢掉
+
+
+
+
+#### 13.7.4
+
+> 如果遥控器断联，我们还能继续沿用上一帧的控制指令吗？
+
+**我的回答：** 不能沿用 上一帧只是历史命令 断联后继续用可能让电机一直按旧目标转 现在断联后 alive 变 false 进入 FAULT 输出清零 恢复要重新使能
+
+
+
+
+### 13.8 PID 控制（6.3）
+
+#### 13.8.1
+
+> PID 的计算周期会影响最终结果吗？如果实际调用时间不固定怎么办？
+
+**我的回答：** 会影响 dt 变了积分和微分结果也变 调用间隔不稳定时同一个参数效果会变 我现在每个周期用实际 tick 算 dt 并做限幅 周期任务用 osDelayUntil 固定 10ms
+
+
+
+
+#### 13.8.2
+
+> 积分项会带来什么问题？输出被限制后，积分项还应该一直累加吗？
+
+**我的回答：** 积分项会因为长时间误差一直累加 输出饱和后继续积分会退饱和变慢甚至超调 所以输出已经限幅且误差还在同方向时不应该继续积分 我的 PID 会停止积分并对积分和输出都限幅
+
+
+
+
+#### 13.8.3
+
+> 如何判断你的闭环控制效果是好还是坏？除了“电机确实转了”，还能观察哪些指标？
+
+**我的回答：** 不能只看电机转没转 还要看稳态误差、上升时间、超调、调节时间和有没有振荡 遥测里看 target_rpm 和 rpm、target_angle 和 actual_angle、target_current 这些曲线 后面用阶跃测试来整定
+
+
+
+
+### 13.9 姿态解算（6.4）
+
+#### 13.9.1
+
+> 为什么会有零漂？如何减小零漂？如何评估你姿态解算这一部分的性能？
+
+**我的回答：** 零漂主要是陀螺仪零偏、噪声、温度变化和积分误差积累 可以静止时标定零偏、加滤波、调 Mahony 参数 有磁力计的话还能帮忙 评估就看静止一段时间漂多少、转已知角度后的误差和重复性
+
+
+
+
+#### 13.9.2
+
+> 我们是否还有提升空间？BMI088 里的陀螺仪和加速度计是硬同步的吗？这会带来什么问题？
+
+**我的回答：** 有提升空间 比如零偏标定、传感器同步和滤波 BMI088 的陀螺仪和加速度计不是硬同步的 两颗传感器读出来有时间差 这个时间差会进姿态解算 所以 dt 和读取顺序要处理好
+
+
+
+
+### 13.10 应用（6.5）
+
+#### 13.10.1
+
+> 当我们把底层模块组合起来时，是否发现某些接口根本不好用？如果是，你打算如何修改？
+
+**我的回答：** 现在最不顺手的是电机对象和初始化还写在 app_tasks 里 MotorTask 还直接用了 register_gm6020.h 的 AngleDiffDeg电机列表和安全输入也都按一台电机写 以后想把角度工具和电机注册抽出去 让MotorTask只认motor_t和app_safety
+
+
+
+
+#### 13.10.2
+
+> 哪些功能属于电机驱动，哪些功能属于控制算法，又有哪些功能只应该出现在当前应用中？
+
+**我的回答：** 电机帧解析、组帧、电流和反馈换算是电机驱动 Component 里的 PID、Mahony 是控制算法 遥控到目标值的映射在 app_cmd 安全状态和输出许可在 app_safety 速度位置示例和任务编排放在 MotorTask 这种应用层
+
+
+
+
+#### 13.10.3
+
+> 如果后面换一个型号的电机，或者把遥控器换成上位机指令，你需要修改哪些地方？
+
+**我的回答：** 换电机主要是新增驱动 改 app 里的电机对象和初始化 CAN 任务不用动 控制模式如果还是电流控制 MotorTask 基本不用改 遥控换上位机就新增一个输入源 把它输出转成 app_cmd_t 再替换遥控那一层
+
+
+
+
+#### 13.10.4
+
+> 当程序出现故障时，怎样让其他人更容易判断问题究竟发生在哪一层？
+
+**我的回答：** 先看遥测里的 state、fault、motor_online、remote_control、imu_ok 能大致判断是安全、遥控、电机还是 IMU 再结合初始化的返回值和TEST_LOG看 BSP/CAN有没有起来 最后才看 PID 参数
+
+
+
+
+---
+
+## 14. 我对框架以后的想法
+
+### 14.1 我最想继续完善的功能
+
+**我的想法：** 最想补的是多电机 现在驱动层 motor_t 和 ops 已经能分发 但应用层还只挂了 motor1 MotorTask 和 app_safety 也还是单电机逻辑 想把电机列表、初始化、在线检查和 required/optional 做出来 再接第二台电机就不用到处改
+
+
+
+
+### 14.2 我觉得现在设计还不够好的地方
+
+**我的想法：** 现在电机列表和初始化还是写在app_tasks里MotorTask 也还依赖 GM6020的协议头 只有一条 CAN总线不同型号的反馈ID还会重叠 模式逻辑也没有独立主机单测 这些以后都是要动的
+
+
+
+
+### 14.3 下一步准备怎么改
+
+**我的想法：** 下一步先把电机注册和角度工具抽出来 补多电机在线/过温聚合 再给 MotorTask 的模式逻辑补纯函数测试 之后再看多总线和更多扩展 每步都先保证原来的单电机和上板功能不坏
+
+
+
+
+### 14.4 如果以后继续做机器人项目，我希望这个框架变成什么样
+
+**我的想法：** 希望以后换机器人时只写自己的电机驱动和运动任务 CAN、遥控、安全、调试这些还能直接复用 框架保持 C语言和轻量 别为了通用越写越重
+当然 在询问了学长之后了解到c++的class 对于多电机控制有很大帮助 学习之后可以尝试改进
+
+
+
+
+### 14.5 其他想记录的话
+
+**我的想法：** 这次做完最大的感受是接口好不好用要自己真正接一遍才知道 比如单电机改多电机时才发现大多数结构写死了 还有测试要早点补 不然最后只靠上板看 后面加功能我会先写一个最小使用例子再封装
+
+
+
+
+---
+
+## 15. 代码约定与调试记录
+
+- 协议、算法和状态机组件优先写成可主机测试的纯 C；
+- ISR 只做时间敏感的最小工作，不在中断里打印、等待或做复杂策略；
+- 共享状态用快照/临界区，事件用队列；
+- 周期任务优先使用绝对延时，避免周期漂移；
+- 故障路径先保证输出为 0；
+- 改动关键逻辑后同步更新 README、测试和 `TEST_LOG.md`；
+- 详细调试过程、上板现象和修复记录见 [`TEST_LOG.md`](TEST_LOG.md)。
+
