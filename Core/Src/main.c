@@ -185,7 +185,7 @@ int main(void)
   MX_FDCAN1_Init();
   MX_UART5_Init();
   /* USER CODE BEGIN 2 */
-  app_init_hw();
+  app_init_hardware();
   /* USER CODE END 2 */
 
   /* Init scheduler */

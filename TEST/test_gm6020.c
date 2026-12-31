@@ -120,16 +120,6 @@ static void test_angle_to_deg(void)
     check_close("deg: 8191", GM6020_AngleToDeg(8191), 359.956f);
 }
 
-static void test_angle_diff(void)
-{
-    check_close("diff: 10/350", GM6020_AngleDiffDeg(10.0f, 350.0f),  20.0f);
-    check_close("diff: 350/10", GM6020_AngleDiffDeg(350.0f, 10.0f), -20.0f);
-    check_close("diff: 1/359",  GM6020_AngleDiffDeg(1.0f, 359.0f),    2.0f);
-    check_close("diff: 359/1",  GM6020_AngleDiffDeg(359.0f, 1.0f),   -2.0f);
-    check_close("diff: same",   GM6020_AngleDiffDeg(90.0f, 90.0f),    0.0f);
-    check_close("diff: +180",   GM6020_AngleDiffDeg(180.0f, 0.0f),  180.0f);
-}
-
 int main(void)
 {
     test_parse();
@@ -138,7 +128,6 @@ int main(void)
     test_pack_group1();
     test_group_filter();
     test_angle_to_deg();
-    test_angle_diff();
 
     printf("\n==== %d/%d passed ====\n", g_total - g_fail, g_total);
     return (g_fail == 0) ? 0 : 1;

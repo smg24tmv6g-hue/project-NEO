@@ -18,7 +18,7 @@ typedef struct {
 
 typedef struct {
     uint16_t ch[4];//四个通道
-    uint8_t sw[2];//
+    uint8_t sw;//S1 右拨杆
     bool online;//在线状态
     uint32_t last_update_tick;//最后一次有效帧的系统tick
 } Remote_t;

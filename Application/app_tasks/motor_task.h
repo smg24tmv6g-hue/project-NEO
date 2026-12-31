@@ -14,7 +14,6 @@ typedef struct {
     uint32_t fault_reason;
     app_mode_t mode;
     float target_rpm;
-    float target_angle;
     int16_t target_current_raw;
     bool pid_enable;
 } app_motor_status_t;

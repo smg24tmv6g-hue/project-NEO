@@ -12,10 +12,7 @@ void APP_Safety_Init(app_safety_t *s)
     s->state_time =0.0f;
 }
 
-void APP_Safety_Step(app_safety_t *s,
-                     const app_safety_in_t *in,
-                     float dt,
-                     app_safety_out_t *out)
+void APP_Safety_Step(app_safety_t *s,const app_safety_in_t *in,float dt,app_safety_out_t *out)
 {
     if (s==NULL || in==NULL || out==NULL) return;
 

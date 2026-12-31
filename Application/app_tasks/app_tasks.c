@@ -56,13 +56,13 @@ void StartTelemetryTask(void *argument)
         bool motor_online = motor1.base.online && ((bsp_time_ms() - motor1.base.last_rx_tick) < 100U);
         imu_data_t imu;
         bool imu_ok = IMU_GetData(&imu);
-        bsp_uart_printf("state=%d target_rpm=%.0f target_angle=%.1f actual_angle=%.1f rpm=%d target_current=%d motor_online=%d fault=0x%lX remote_control=%d mode=%d imu_ok=%d roll=%.1f pitch=%.1f yaw=%.1f\r\n",
-                        (int)snap.state, snap.target_rpm, snap.target_angle, motor1.base.feedback.angle_deg,
+        bsp_uart_printf("state=%d target_rpm=%.0f actual_angle=%.1f rpm=%d target_current=%d motor_online=%d fault=0x%lX remote_control=%d mode=%d imu_ok=%d roll=%.1f pitch=%.1f yaw=%.1f\r\n",
+                        (int)snap.state, snap.target_rpm, motor1.base.feedback.angle_deg,
                         (int)motor1.base.feedback.speed_rpm, (int)snap.target_current_raw,
                         motor_online ? 1 : 0,
                         (unsigned long)snap.fault_reason, rc_ok ? 1 : 0, (int)snap.mode,
                         imu_ok ? 1 : 0, imu.roll_deg, imu.pitch_deg, imu.yaw_deg);
-        bsp_uart_printf("ch1=%d ch2=%d ch3=%d ch4=%d sw1=%d sw2=%d\r\n",rc.ch[0], rc.ch[1], rc.ch[2], rc.ch[3],rc.sw[0], rc.sw[1]);
+        bsp_uart_printf("ch1=%d ch2=%d ch3=%d ch4=%d sw=%d\r\n",rc.ch[0], rc.ch[1], rc.ch[2], rc.ch[3],rc.sw);
         tick += 200U;
         osDelayUntil(tick);
     }
@@ -92,8 +92,7 @@ void StartLED_BUZZERTask(void *argument)
                 led_set(230,116,0);
                 break;
             case APP_RUN:
-                if (snap.mode == APP_MODE_POSITION) led_set(133,0,255);
-                else led_set(0,160,255);
+                led_set(0,160,255);
                 break;
             case APP_FAULT:
                 if (cnt % 20U<10U) led_set(255,0,0);
@@ -104,7 +103,7 @@ void StartLED_BUZZERTask(void *argument)
                 break;
         }
         cnt++;
-        tick += 10U;
+        tick +=10U;
         osDelayUntil(tick);
     }
 }

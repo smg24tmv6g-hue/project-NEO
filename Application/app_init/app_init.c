@@ -15,7 +15,7 @@
 
 extern osMessageQueueId_t remote_rxQueueHandle;
 
-void app_init_hw(void)
+void app_init_hardware(void)
 {
     bsp_uart_init();
     buzzer_init();

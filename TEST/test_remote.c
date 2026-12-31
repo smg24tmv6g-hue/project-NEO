@@ -29,7 +29,7 @@ static void check_close(const char *name, float got, float want)
 
 //拼一个18字节DBUS帧
 static void make_frame(uint8_t *b, int c0, int c1, int c2, int c3,
-                       int s1, int s2, int dial)
+                       int sw, int dial)
 {
     memset(b, 0, REMOTE_FRAME_LEN);
 
@@ -40,7 +40,7 @@ static void make_frame(uint8_t *b, int c0, int c1, int c2, int c3,
     bits |= (unsigned long long)(c3 & 0x7FF) << 33;
     for (int i = 0; i < 6; i++) b[i] = (uint8_t)((bits >> (8 * i)) & 0xFF);
 
-    b[5] = (uint8_t)((b[5] & 0x0F) | ((s1 & 3) << 4) | ((s2 & 3) << 6));
+    b[5] = (uint8_t)((b[5] & 0x0F) | ((sw & 3) << 4));
 
     b[16] = (uint8_t)(dial & 0xFF);
     b[17] = (uint8_t)((dial >> 8) & 0xFF);
@@ -51,12 +51,11 @@ static void test_center(void)
     uint8_t b[REMOTE_FRAME_LEN];
     Remote_t r;
 
-    make_frame(b, 1024, 1024, 1024, 1024, 2, 1, 0);
+    make_frame(b, 1024, 1024, 1024, 1024, 2, 0);
     check_bool("decode: center frame", Remote_Decode(b, REMOTE_FRAME_LEN, &r), true);
     check_int("center: ch0", r.ch[0], 1024);
     check_int("center: ch3", r.ch[3], 1024);
-    check_int("center: sw0", r.sw[0], 2);
-    check_int("center: sw1", r.sw[1], 1);
+    check_int("center: sw", r.sw, 2);
 }
 
 static void test_extremes(void)
@@ -64,12 +63,11 @@ static void test_extremes(void)
     uint8_t b[REMOTE_FRAME_LEN];
     Remote_t r;
 
-    make_frame(b, 364, 1684, 364, 1684, 1, 3, 0);
+    make_frame(b, 364, 1684, 364, 1684, 1, 0);
     check_bool("decode: extreme frame", Remote_Decode(b, REMOTE_FRAME_LEN, &r), true);
     check_int("extreme: ch0", r.ch[0], 364);
     check_int("extreme: ch1", r.ch[1], 1684);
-    check_int("extreme: sw0", r.sw[0], 1);
-    check_int("extreme: sw1", r.sw[1], 3);
+    check_int("extreme: sw", r.sw, 1);
 }
 
 static void test_garbage(void)
@@ -83,12 +81,9 @@ static void test_garbage(void)
     memset(b, 0xFF, sizeof(b));
     check_bool("reject: all ones", Remote_Decode(b, REMOTE_FRAME_LEN, &r), false);
 
-    make_frame(b, 1024, 1024, 1024, 1024, 0, 1, 0);
-    check_bool("reject: sw0 0", Remote_Decode(b, REMOTE_FRAME_LEN, &r), false);
+    make_frame(b, 1024, 1024, 1024, 1024, 0, 0);
+    check_bool("reject: sw 0", Remote_Decode(b, REMOTE_FRAME_LEN, &r), false);
 
-    make_frame(b, 1024, 1024, 1024, 1024, 2, 0, 0);
-    check_bool("decode: sw1 0 allowed", Remote_Decode(b, REMOTE_FRAME_LEN, &r), true);
-    check_int("sw1: 0 value", r.sw[1], 0);
 }
 
 static void test_reserved(void)
@@ -96,7 +91,7 @@ static void test_reserved(void)
     uint8_t b[REMOTE_FRAME_LEN];
     Remote_t r;
 
-    make_frame(b, 1024, 1024, 1024, 1024, 2, 2, 0xEA60);
+    make_frame(b, 1024, 1024, 1024, 1024, 2, 0xEA60);
     check_bool("decode: reserved bytes", Remote_Decode(b, REMOTE_FRAME_LEN, &r), true);
     check_int("reserved: ch0 unaffected", r.ch[0], 1024);
 }

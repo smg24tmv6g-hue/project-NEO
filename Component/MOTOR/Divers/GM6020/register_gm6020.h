@@ -28,6 +28,5 @@ int GM6020_ParseFrame(GM6020_t *m,uint32_t can_id,const uint8_t *data,uint8_t le
 void GM6020_SetCurrent(GM6020_t *m,int16_t cur);//设置驱动电流
 int GM6020_PackFrame(const GM6020_t *const motor[],int count,uint8_t group,uint32_t *can_id,uint8_t data[8]);//组帧 塞入帧回1 没有电机回0
 float GM6020_AngleToDeg(uint16_t angle);//0~8191换算成0~360
-float GM6020_AngleDiffDeg(float target_deg,float actual_deg);//卷绕 防止跳动
 
 #endif //PROJECTNEO_REGISTER_GM6020_H
